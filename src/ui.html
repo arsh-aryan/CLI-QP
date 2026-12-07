@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>S&amp;AI Practice Lab</title>
+<style>
+:root {
+  --bg: #f6f5f1; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6a64; --line: #e3e1da;
+  --accent: #1f5f4a; --accent-ink: #ffffff; --medium: #9a5b00; --medium-bg: #fff3dc; --hard: #a3262a; --hard-bg: #fde7e6;
+  --pass: #1f7a3f; --fail: #b3261e; --code-bg: #f1efe8;
+  --term-bg: #15171a; --term-ink: #e6e3da; --term-err: #ff8f86; --term-prompt: #8fd3a8; --term-dim: #8b8f96;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #121315; --panel: #1a1c1f; --ink: #e9e7e1; --muted: #9a988f; --line: #2b2e32; --accent: #6cc4a1; --accent-ink: #0d1f18;
+    --medium: #f0b45a; --medium-bg: #3a2a10; --hard: #ff8a84; --hard-bg: #3d1918; --pass: #6fd08f; --fail: #ff8a84; --code-bg: #23262a; }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans); }
+button { font: inherit; cursor: pointer; }
+code, pre { font-family: var(--mono); font-size: 12.5px; }
+.app { display: grid; grid-template-columns: 260px 1fr; height: 100vh; }
+/* sidebar */
+aside { border-right: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
+.brand { padding: 16px 16px 10px; }
+.brand h1 { font-size: 15px; margin: 0; letter-spacing: -0.01em; }
+.brand p { margin: 2px 0 0; color: var(--muted); font-size: 12px; }
+.progress { margin: 10px 16px 6px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.progress > i { display: block; height: 100%; background: var(--accent); width: 0; transition: width .3s; }
+.progress-label { margin: 0 16px 10px; font-size: 12px; color: var(--muted); }
+.filters { display: flex; gap: 6px; padding: 0 16px 10px; flex-wrap: wrap; }
+.chip { border: 1px solid var(--line); background: transparent; color: var(--ink); border-radius: 999px; padding: 2px 10px; font-size: 12px; }
+.chip[aria-pressed="true"] { background: var(--ink); color: var(--panel); border-color: var(--ink); }
+.qlist { list-style: none; margin: 0; padding: 4px 8px 16px; overflow: auto; flex: 1; }
+.qgroup { font-size: 11px; font-weight: 600; color: var(--muted); padding: 12px 8px 4px; }
+.qitem button { width: 100%; text-align: left; background: none; border: 0; color: var(--ink); padding: 7px 8px; border-radius: 6px; display: grid; grid-template-columns: 16px 1fr auto; gap: 8px; align-items: start; }
+.qitem button:hover { background: var(--code-bg); }
+.qitem button[aria-current="true"] { background: var(--code-bg); box-shadow: inset 2px 0 0 var(--accent); }
+.qitem .tick { color: var(--pass); font-size: 12px; line-height: 20px; }
+.qitem .name { font-size: 13px; }
+.pill { font-size: 11px; padding: 0 7px; border-radius: 999px; line-height: 18px; white-space: nowrap; }
+.pill.medium { color: var(--medium); background: var(--medium-bg); }
+.pill.hard { color: var(--hard); background: var(--hard-bg); }
+/* main */
+main { display: grid; grid-template-columns: minmax(340px, 44%) 1fr; min-height: 0; }
+.problem { overflow: auto; padding: 20px 26px 40px; border-right: 1px solid var(--line); }
+.problem h2 { font-size: 20px; margin: 0 0 6px; letter-spacing: -0.01em; }
+.meta { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
+.topic { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 6px; }
+.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin-bottom: 14px; }
+.tab { background: none; border: 0; padding: 8px 12px; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; font-size: 13px; }
+.tab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); font-weight: 600; }
+.stmt pre { background: var(--code-bg); padding: 10px 12px; border-radius: 6px; overflow: auto; line-height: 1.45; }
+.stmt code { background: var(--code-bg); padding: 1px 4px; border-radius: 3px; }
+.stmt pre code { background: none; padding: 0; }
+.stmt li { margin: 4px 0; }
+.stmt ol, .stmt ul { padding-left: 22px; }
+.reveal { border: 1px dashed var(--line); padding: 14px; border-radius: 8px; color: var(--muted); }
+.reveal button, .btn { border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 6px; padding: 6px 12px; font-size: 13px; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.btn:disabled { opacity: .5; cursor: default; }
+/* workbench */
+.work { display: grid; grid-template-rows: auto minmax(160px, 1fr) auto minmax(180px, 42%); min-height: 0; }
+.toolbar { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.toolbar .lang { font-family: var(--mono); font-size: 12px; color: var(--muted); margin-right: auto; }
+.kbd { font-size: 11px; color: var(--muted); }
+.editor { display: grid; grid-template-columns: 44px 1fr; min-height: 0; background: var(--panel); overflow: hidden; }
+.gutter { font: 13px/20px var(--mono); color: var(--muted); text-align: right; padding: 10px 8px 10px 0; background: var(--code-bg); overflow: hidden; user-select: none; white-space: pre; }
+textarea#code { font: 13px/20px var(--mono); border: 0; outline: 0; resize: none; padding: 10px 12px; background: var(--panel); color: var(--ink); white-space: pre; overflow: auto; tab-size: 2; }
+.otabs { display: flex; gap: 2px; padding: 0 10px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--panel); align-items: center; }
+.otabs .tab { padding: 7px 10px; }
+.otabs .status { margin-left: auto; font-size: 12px; font-weight: 600; }
+.status.pass { color: var(--pass); } .status.fail { color: var(--fail); }
+.opane { overflow: auto; min-height: 0; background: var(--panel); }
+.console { font: 12.5px/1.5 var(--mono); white-space: pre-wrap; word-break: break-word; padding: 10px 14px; margin: 0; }
+.console .err { color: var(--fail); }
+.console .dim { color: var(--muted); }
+.results { list-style: none; margin: 0; padding: 8px 14px; }
+.results li { display: grid; grid-template-columns: 22px 1fr; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.results .ok { color: var(--pass); font-weight: 700; } .results .no { color: var(--fail); font-weight: 700; }
+.ftree { font: 12.5px/1.6 var(--mono); padding: 10px 14px; margin: 0; }
+.ftree .row { cursor: default; white-space: pre; }
+.ftree .file { cursor: pointer; }
+.ftree .file:hover { text-decoration: underline; }
+.ftree .perm { color: var(--muted); }
+.ftree .preview { white-space: pre-wrap; background: var(--code-bg); margin: 2px 0 6px 0; padding: 6px 10px; border-radius: 4px; }
+.empty { color: var(--muted); padding: 14px; font-size: 13px; }
+/* terminal */
+.term { background: var(--term-bg); color: var(--term-ink); font: 12.5px/1.5 var(--mono); padding: 10px 14px; min-height: 100%; cursor: text; }
+.term .line { white-space: pre-wrap; word-break: break-word; }
+.term .err { color: var(--term-err); }
+.term .ps { color: var(--term-prompt); }
+.term .dim { color: var(--term-dim); }
+.term .inrow { display: flex; }
+.term input { flex: 1; background: transparent; border: 0; outline: 0; color: var(--term-ink); font: inherit; padding: 0; margin-left: 6px; }
+@media (max-width: 1100px) {
+  .app { grid-template-columns: 1fr; grid-template-rows: auto 1fr; height: auto; }
+  aside { max-height: 240px; border-right: 0; border-bottom: 1px solid var(--line); }
+  main { grid-template-columns: 1fr; }
+  .problem { border-right: 0; border-bottom: 1px solid var(--line); }
+  .work { height: 90vh; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside>
+    <div class="brand"><h1>S&amp;AI Practice Lab</h1><p>Bash + Git practice set, Medium and Hard patterns</p></div>
+    <div class="progress"><i id="progbar"></i></div>
+    <div class="progress-label" id="proglabel"></div>
+    <div class="filters" id="filters">
+      <button class="chip" data-f="all" aria-pressed="true">All</button>
+      <button class="chip" data-f="medium" aria-pressed="false">Medium</button>
+      <button class="chip" data-f="hard" aria-pressed="false">Hard</button>
+      <button class="chip" data-f="todo" aria-pressed="false">Unsolved</button>
+    </div>
+    <ul class="qlist" id="qlist"></ul>
+  </aside>
+  <main>
+    <section class="problem">
+      <h2 id="qtitle"></h2>
+      <div class="meta" id="qmeta"></div>
+      <div class="tabs" role="tablist">
+        <button class="tab" role="tab" data-pt="problem" aria-selected="true">Problem</button>
+        <button class="tab" role="tab" data-pt="hints" aria-selected="false">Hints</button>
+        <button class="tab" role="tab" data-pt="solution" aria-selected="false">Solution</button>
+      </div>
+      <div class="stmt" id="pbody"></div>
+    </section>
+    <section class="work">
+      <div class="toolbar">
+        <span class="lang">Bash (5.2) · simulated</span>
+        <span class="kbd">⌘/Ctrl+Enter run · ⇧ to submit</span>
+        <button class="btn" id="resetCode" title="Clear the editor">Reset</button>
+        <button class="btn" id="runBtn">Run</button>
+        <button class="btn primary" id="submitBtn">Submit</button>
+      </div>
+      <div class="editor">
+        <div class="gutter" id="gutter">1</div>
+        <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Bash script editor"></textarea>
+      </div>
+      <div class="otabs" role="tablist">
+        <button class="tab" data-ot="output" aria-selected="true">Output</button>
+        <button class="tab" data-ot="tests" aria-selected="false">Test results</button>
+        <button class="tab" data-ot="files" aria-selected="false">Final files</button>
+        <button class="tab" data-ot="terminal" aria-selected="false">Terminal</button>
+        <span class="status" id="status"></span>
+      </div>
+      <div class="opane" id="opane"></div>
+    </section>
+  </main>
+</div>
+<script>
+/*ENGINE*/
+</script>
+<script>
+/*QUESTIONS*/
+</script>
+<script>
+(function () {
+'use strict';
+const { FS, Shell, HOME, modeStr, cmpC, runQuestion } = SAI;
+const QS = SAI_QUESTIONS;
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('sai-lab:' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem('sai-lab:' + k, JSON.stringify(v)); } catch (e) {} }
+};
+let solved = store.get('solved', {});
+let cur = null, filter = 'all', ptab = 'problem', otab = 'output';
+let last = null; // last run result
+let term = null; // {fs, sh, lines:[], hist:[], hi}
+const $ = id => document.getElementById(id);
+const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+/* ---------- sidebar ---------- */
+function renderList() {
+  const ul = $('qlist'); ul.innerHTML = '';
+  for (const diff of ['medium', 'hard']) {
+    const items = QS.filter(q => q.difficulty === diff && (filter === 'all' || filter === diff || (filter === 'todo' && !solved[q.id])));
+    if (!items.length) continue;
+    const g = document.createElement('li'); g.className = 'qgroup'; g.textContent = diff === 'medium' ? 'Medium' : 'Hard'; ul.appendChild(g);
+    for (const q of items) {
+      const li = document.createElement('li'); li.className = 'qitem';
+      li.innerHTML = `<button aria-current="${cur && cur.id === q.id}"><span class="tick">${solved[q.id] ? '✓' : ''}</span><span class="name">${esc(q.title)}</span><span class="pill ${q.difficulty}">${q.difficulty === 'medium' ? 'Medium' : 'Hard'}</span></button>`;
+      li.firstChild.onclick = () => select(q.id);
+      ul.appendChild(li);
+    }
+  }
+  const n = QS.filter(q => solved[q.id]).length;
+  $('progbar').style.width = (100 * n / QS.length) + '%';
+  $('proglabel').textContent = n + ' of ' + QS.length + ' solved';
+}
+$('filters').onclick = e => {
+  const b = e.target.closest('.chip'); if (!b) return;
+  filter = b.dataset.f;
+  for (const c of document.querySelectorAll('.chip')) c.setAttribute('aria-pressed', c === b);
+  renderList();
+};
+
+/* ---------- problem pane ---------- */
+function renderProblem() {
+  $('qtitle').textContent = cur.title;
+  $('qmeta').innerHTML = `<span class="pill ${cur.difficulty}">${cur.difficulty === 'medium' ? 'Medium' : 'Hard'}</span>` + cur.topics.map(t => `<span class="topic">${esc(t)}</span>`).join('') + (solved[cur.id] ? '<span class="topic" style="color:var(--pass);border-color:var(--pass)">Solved</span>' : '');
+  for (const t of document.querySelectorAll('[data-pt]')) t.setAttribute('aria-selected', t.dataset.pt === ptab);
+  const body = $('pbody');
+  if (ptab === 'problem') body.innerHTML = cur.statement + '<p style="color:var(--muted);font-size:12px;margin-top:22px">Your script starts in <code>' + HOME + (cur.cwd ? '/' + cur.cwd : '') + '</code> as user <code>student</code> (not root), with the structure above already created. Input/Output: NA. Grading checks the final state of the file system.</p>';
+  else if (ptab === 'hints') body.innerHTML = '<ol>' + cur.hints.map(h => '<li>' + h + '</li>').join('') + '</ol>';
+  else {
+    if (store.get('reveal:' + cur.id, false)) body.innerHTML = '<p style="color:var(--muted)">One valid solution. Others can pass too.</p><pre><code>' + esc(cur.solution) + '</code></pre><button class="btn" id="loadSol">Load into editor</button>';
+    else { body.innerHTML = '<div class="reveal"><p>Try it yourself first. The exam won\'t show you this.</p><button id="showSol">Reveal solution</button></div>'; }
+    const s = $('showSol'); if (s) s.onclick = () => { store.set('reveal:' + cur.id, true); renderProblem(); };
+    const l = $('loadSol'); if (l) l.onclick = () => { setCode(cur.solution); };
+  }
+}
+document.querySelector('.problem .tabs').onclick = e => { const t = e.target.closest('[data-pt]'); if (!t) return; ptab = t.dataset.pt; renderProblem(); };
+
+/* ---------- editor ---------- */
+const ta = $('code');
+function syncGutter() { const n = ta.value.split('\n').length; let s = ''; for (let i = 1; i <= n; i++) s += i + '\n'; $('gutter').textContent = s; $('gutter').scrollTop = ta.scrollTop; }
+function setCode(v) { ta.value = v; store.set('code:' + cur.id, v); syncGutter(); }
+ta.addEventListener('input', () => { store.set('code:' + cur.id, ta.value); syncGutter(); });
+ta.addEventListener('scroll', () => { $('gutter').scrollTop = ta.scrollTop; });
+ta.addEventListener('keydown', e => {
+  if (e.key === 'Tab') { e.preventDefault(); const s = ta.selectionStart; ta.setRangeText('  ', s, ta.selectionEnd, 'end'); ta.dispatchEvent(new Event('input')); }
+  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); e.shiftKey ? submit() : run(); }
+});
+$('resetCode').onclick = () => { if (!ta.value.trim() || confirm('Clear your script for this question?')) setCode('# your code goes here\n'); };
+
+/* ---------- running ---------- */
+function exec() {
+  const t0 = performance.now();
+  last = runQuestion(cur, ta.value);
+  last.ms = Math.round(performance.now() - t0);
+  return last;
+}
+function run() { exec(); last.submitted = false; showOut(last.out.length ? 'output' : 'files'); setStatus(''); }
+function submit() {
+  exec(); last.submitted = true;
+  const ok = last.results.every(r => r.pass);
+  if (ok && !solved[cur.id]) { solved[cur.id] = true; store.set('solved', solved); renderList(); renderProblem(); }
+  const n = last.results.filter(r => r.pass).length;
+  setStatus(ok ? 'Accepted · ' + n + '/' + last.results.length : 'Wrong answer · ' + n + '/' + last.results.length + ' passed', ok);
+  showOut('tests');
+}
+$('runBtn').onclick = run; $('submitBtn').onclick = submit;
+function setStatus(t, ok) { const s = $('status'); s.textContent = t; s.className = 'status' + (t ? ok ? ' pass' : ' fail' : ''); }
+
+/* ---------- output pane ---------- */
+function showOut(t) { otab = t; for (const b of document.querySelectorAll('[data-ot]')) b.setAttribute('aria-selected', b.dataset.ot === t); renderOut(); }
+document.querySelector('.otabs').onclick = e => { const t = e.target.closest('[data-ot]'); if (t) showOut(t.dataset.ot); };
+function renderOut() {
+  const p = $('opane');
+  if (otab === 'terminal') return renderTerm();
+  if (!last) { p.innerHTML = '<div class="empty">Write your script, then press <b>Run</b> to see the output and final files, or <b>Submit</b> to grade it. Use <b>Terminal</b> to explore the starting files one command at a time.</div>'; return; }
+  if (otab === 'output') {
+    const parts = last.out.filter(o => o.t !== 'clear').map(o => `<span class="${o.t === 'err' ? 'err' : ''}">${esc(o.s)}</span>`).join('');
+    p.innerHTML = '<pre class="console">' + (parts || '<span class="dim">(no output: graders here check files, not stdout)</span>') + '\n<span class="dim">— finished in ' + last.ms + ' ms · final directory: ' + esc(last.cwd) + '</span></pre>';
+  } else if (otab === 'tests') {
+    if (!last.submitted) { p.innerHTML = '<div class="empty">Press <b>Submit</b> to run the hidden checks.</div>'; return; }
+    p.innerHTML = '<ul class="results">' + last.results.map(r => `<li><span class="${r.pass ? 'ok' : 'no'}">${r.pass ? '✓' : '✗'}</span><span>${esc(r.desc)}</span></li>`).join('') + '</ul>';
+  } else if (otab === 'files') renderFiles(last.fs, p);
+}
+function renderFiles(fs, p) {
+  const root = fs.get(HOME, '/');
+  const rows = [];
+  const walk = (n, pre, path) => {
+    const ents = [...n.children.entries()].sort((a, b) => cmpC(a[0], b[0]));
+    ents.forEach(([k, c], i) => {
+      const lastE = i === ents.length - 1;
+      const pp = path + '/' + k;
+      rows.push({ text: pre + (lastE ? '└── ' : '├── '), name: k + (c.type === 'dir' ? '/' : ''), perm: modeStr(c) + ' ' + c.mode.toString(8).padStart(3, '0'), file: c.type === 'file' ? pp : null, node: c, git: k === '.git' });
+      if (c.type === 'dir' && k !== '.git') walk(c, pre + (lastE ? '    ' : '│   '), pp);
+    });
+  };
+  walk(root, '', '~');
+  p.innerHTML = '<div class="ftree">' + '<div class="row perm">~ (' + HOME + ') · click a file to preview it</div>' + rows.map((r, i) => `<div class="row${r.file ? ' file' : ''}" data-i="${i}">${esc(r.text)}${esc(r.name)}  <span class="perm">${r.perm}${r.git ? ' (git repo)' : ''}</span></div>`).join('') + '</div>';
+  p.querySelector('.ftree').onclick = e => {
+    const row = e.target.closest('.file'); if (!row) return;
+    const nx = row.nextElementSibling;
+    if (nx && nx.classList.contains('preview')) { nx.remove(); return; }
+    const r = rows[+row.dataset.i]; const d = document.createElement('div'); d.className = 'preview';
+    d.textContent = r.node.content === '' ? '(empty file)' : r.node.content; row.after(d);
+  };
+}
+
+/* ---------- interactive terminal ---------- */
+function newTerm() {
+  SAI.reset();
+  const fs = new FS(); cur.setup(fs);
+  term = { fs, sh: new Shell(fs, { cwd: HOME + (cur.cwd ? '/' + cur.cwd : ''), tty: true }), lines: [], hist: [], hi: 0, qid: cur.id };
+  term.lines.push({ c: 'dim', s: 'Sandbox shell for "' + cur.title + '". Commands run against a fresh copy of the starting files.\nType `help` for supported commands, `reset` to start over. Nothing here is graded.\n' });
+}
+function prompt() { const d = term.sh.cwd === HOME ? '~' : term.sh.cwd.startsWith(HOME + '/') ? '~' + term.sh.cwd.slice(HOME.length) : term.sh.cwd; return 'student@sai-lab:' + d + '$'; }
+function renderTerm() {
+  if (!term || term.qid !== cur.id) newTerm();
+  const p = $('opane');
+  p.innerHTML = '<div class="term" id="term">' + term.lines.map(l => `<div class="line ${l.c || ''}">${l.html || esc(l.s)}</div>`).join('') + `<div class="inrow"><span class="ps">${esc(prompt())}</span><input id="tin" autocomplete="off" spellcheck="false" aria-label="Terminal input"></div></div>`;
+  const inp = $('tin'); inp.focus(); p.scrollTop = p.scrollHeight;
+  $('term').onclick = () => inp.focus();
+  inp.onkeydown = e => {
+    if (e.key === 'Enter') {
+      const cmd = inp.value; term.lines.push({ html: `<span class="ps">${esc(prompt())}</span> ${esc(cmd)}` });
+      if (cmd.trim()) { term.hist.push(cmd); term.sh.history.push(cmd); }
+      term.hi = term.hist.length;
+      if (cmd.trim() === 'reset') { newTerm(); return renderTerm(); }
+      term.sh.out = []; term.sh.exited = false; term.sh.run(cmd);
+      for (const o of term.sh.out) { if (o.t === 'clear') { term.lines = []; continue; } term.lines.push({ c: o.t === 'err' ? 'err' : '', s: o.s.replace(/\n$/, '') }); }
+      renderTerm();
+    } else if (e.key === 'ArrowUp') { if (term.hi > 0) { inp.value = term.hist[--term.hi]; } e.preventDefault(); }
+    else if (e.key === 'ArrowDown') { if (term.hi < term.hist.length) { term.hi++; inp.value = term.hist[term.hi] || ''; } e.preventDefault(); }
+    else if (e.key === 'Tab') { e.preventDefault(); complete(inp); }
+    else if (e.key === 'l' && e.ctrlKey) { e.preventDefault(); term.lines = []; renderTerm(); }
+  };
+}
+function complete(inp) {
+  const v = inp.value; const m = /(?:^|\s)((?:[^\s"']|\\ )*)$/.exec(v); const word = m ? m[1] : '';
+  const raw = word.replace(/\\ /g, ' '); const slash = raw.lastIndexOf('/');
+  const dir = slash >= 0 ? raw.slice(0, slash + 1) : ''; const part = raw.slice(slash + 1);
+  const n = term.fs.get(dir || '.', term.sh.cwd);
+  if (!n || n.type !== 'dir') return;
+  const opts = [...n.children.keys()].filter(k => k.startsWith(part) && (part.startsWith('.') || !k.startsWith('.'))).sort(cmpC);
+  if (!opts.length) return;
+  let common = opts[0]; for (const o of opts) while (!o.startsWith(common)) common = common.slice(0, -1);
+  if (opts.length === 1) common += n.children.get(opts[0]).type === 'dir' ? '/' : ' ';
+  else if (common === part) { term.lines.push({ html: `<span class="ps">${esc(prompt())}</span> ${esc(v)}` }, { s: opts.join('  ') }); renderTerm(); $('tin').value = v; return; }
+  inp.value = v.slice(0, v.length - word.length) + (dir + common).replace(/ (?!$)/g, '\\ ');
+}
+
+/* ---------- select ---------- */
+function select(id) {
+  cur = QS.find(q => q.id === id) || QS[0];
+  store.set('current', cur.id);
+  ptab = 'problem'; last = null; setStatus('');
+  ta.value = store.get('code:' + cur.id, '# your code goes here\n'); syncGutter();
+  renderList(); renderProblem(); showOut(otab === 'terminal' ? 'terminal' : 'output');
+  document.querySelector('.problem').scrollTop = 0;
+}
+select(store.get('current', QS[0].id));
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,2558 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>S&amp;AI Practice Lab</title>
+<style>
+:root {
+  --bg: #f6f5f1; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6a64; --line: #e3e1da;
+  --accent: #1f5f4a; --accent-ink: #ffffff; --medium: #9a5b00; --medium-bg: #fff3dc; --hard: #a3262a; --hard-bg: #fde7e6;
+  --pass: #1f7a3f; --fail: #b3261e; --code-bg: #f1efe8;
+  --term-bg: #15171a; --term-ink: #e6e3da; --term-err: #ff8f86; --term-prompt: #8fd3a8; --term-dim: #8b8f96;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #121315; --panel: #1a1c1f; --ink: #e9e7e1; --muted: #9a988f; --line: #2b2e32; --accent: #6cc4a1; --accent-ink: #0d1f18;
+    --medium: #f0b45a; --medium-bg: #3a2a10; --hard: #ff8a84; --hard-bg: #3d1918; --pass: #6fd08f; --fail: #ff8a84; --code-bg: #23262a; }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans); }
+button { font: inherit; cursor: pointer; }
+code, pre { font-family: var(--mono); font-size: 12.5px; }
+.app { display: grid; grid-template-columns: 260px 1fr; height: 100vh; }
+/* sidebar */
+aside { border-right: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
+.brand { padding: 16px 16px 10px; }
+.brand h1 { font-size: 15px; margin: 0; letter-spacing: -0.01em; }
+.brand p { margin: 2px 0 0; color: var(--muted); font-size: 12px; }
+.progress { margin: 10px 16px 6px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.progress > i { display: block; height: 100%; background: var(--accent); width: 0; transition: width .3s; }
+.progress-label { margin: 0 16px 10px; font-size: 12px; color: var(--muted); }
+.filters { display: flex; gap: 6px; padding: 0 16px 10px; flex-wrap: wrap; }
+.chip { border: 1px solid var(--line); background: transparent; color: var(--ink); border-radius: 999px; padding: 2px 10px; font-size: 12px; }
+.chip[aria-pressed="true"] { background: var(--ink); color: var(--panel); border-color: var(--ink); }
+.qlist { list-style: none; margin: 0; padding: 4px 8px 16px; overflow: auto; flex: 1; }
+.qgroup { font-size: 11px; font-weight: 600; color: var(--muted); padding: 12px 8px 4px; }
+.qitem button { width: 100%; text-align: left; background: none; border: 0; color: var(--ink); padding: 7px 8px; border-radius: 6px; display: grid; grid-template-columns: 16px 1fr auto; gap: 8px; align-items: start; }
+.qitem button:hover { background: var(--code-bg); }
+.qitem button[aria-current="true"] { background: var(--code-bg); box-shadow: inset 2px 0 0 var(--accent); }
+.qitem .tick { color: var(--pass); font-size: 12px; line-height: 20px; }
+.qitem .name { font-size: 13px; }
+.pill { font-size: 11px; padding: 0 7px; border-radius: 999px; line-height: 18px; white-space: nowrap; }
+.pill.medium { color: var(--medium); background: var(--medium-bg); }
+.pill.hard { color: var(--hard); background: var(--hard-bg); }
+/* main */
+main { display: grid; grid-template-columns: minmax(340px, 44%) 1fr; min-height: 0; }
+.problem { overflow: auto; padding: 20px 26px 40px; border-right: 1px solid var(--line); }
+.problem h2 { font-size: 20px; margin: 0 0 6px; letter-spacing: -0.01em; }
+.meta { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
+.topic { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 6px; }
+.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin-bottom: 14px; }
+.tab { background: none; border: 0; padding: 8px 12px; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; font-size: 13px; }
+.tab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); font-weight: 600; }
+.stmt pre { background: var(--code-bg); padding: 10px 12px; border-radius: 6px; overflow: auto; line-height: 1.45; }
+.stmt code { background: var(--code-bg); padding: 1px 4px; border-radius: 3px; }
+.stmt pre code { background: none; padding: 0; }
+.stmt li { margin: 4px 0; }
+.stmt ol, .stmt ul { padding-left: 22px; }
+.reveal { border: 1px dashed var(--line); padding: 14px; border-radius: 8px; color: var(--muted); }
+.reveal button, .btn { border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 6px; padding: 6px 12px; font-size: 13px; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.btn:disabled { opacity: .5; cursor: default; }
+/* workbench */
+.work { display: grid; grid-template-rows: auto minmax(160px, 1fr) auto minmax(180px, 42%); min-height: 0; }
+.toolbar { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.toolbar .lang { font-family: var(--mono); font-size: 12px; color: var(--muted); margin-right: auto; }
+.kbd { font-size: 11px; color: var(--muted); }
+.editor { display: grid; grid-template-columns: 44px 1fr; min-height: 0; background: var(--panel); overflow: hidden; }
+.gutter { font: 13px/20px var(--mono); color: var(--muted); text-align: right; padding: 10px 8px 10px 0; background: var(--code-bg); overflow: hidden; user-select: none; white-space: pre; }
+textarea#code { font: 13px/20px var(--mono); border: 0; outline: 0; resize: none; padding: 10px 12px; background: var(--panel); color: var(--ink); white-space: pre; overflow: auto; tab-size: 2; }
+.otabs { display: flex; gap: 2px; padding: 0 10px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--panel); align-items: center; }
+.otabs .tab { padding: 7px 10px; }
+.otabs .status { margin-left: auto; font-size: 12px; font-weight: 600; }
+.status.pass { color: var(--pass); } .status.fail { color: var(--fail); }
+.opane { overflow: auto; min-height: 0; background: var(--panel); }
+.console { font: 12.5px/1.5 var(--mono); white-space: pre-wrap; word-break: break-word; padding: 10px 14px; margin: 0; }
+.console .err { color: var(--fail); }
+.console .dim { color: var(--muted); }
+.results { list-style: none; margin: 0; padding: 8px 14px; }
+.results li { display: grid; grid-template-columns: 22px 1fr; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.results .ok { color: var(--pass); font-weight: 700; } .results .no { color: var(--fail); font-weight: 700; }
+.ftree { font: 12.5px/1.6 var(--mono); padding: 10px 14px; margin: 0; }
+.ftree .row { cursor: default; white-space: pre; }
+.ftree .file { cursor: pointer; }
+.ftree .file:hover { text-decoration: underline; }
+.ftree .perm { color: var(--muted); }
+.ftree .preview { white-space: pre-wrap; background: var(--code-bg); margin: 2px 0 6px 0; padding: 6px 10px; border-radius: 4px; }
+.empty { color: var(--muted); padding: 14px; font-size: 13px; }
+/* terminal */
+.term { background: var(--term-bg); color: var(--term-ink); font: 12.5px/1.5 var(--mono); padding: 10px 14px; min-height: 100%; cursor: text; }
+.term .line { white-space: pre-wrap; word-break: break-word; }
+.term .err { color: var(--term-err); }
+.term .ps { color: var(--term-prompt); }
+.term .dim { color: var(--term-dim); }
+.term .inrow { display: flex; }
+.term input { flex: 1; background: transparent; border: 0; outline: 0; color: var(--term-ink); font: inherit; padding: 0; margin-left: 6px; }
+@media (max-width: 1100px) {
+  .app { grid-template-columns: 1fr; grid-template-rows: auto 1fr; height: auto; }
+  aside { max-height: 240px; border-right: 0; border-bottom: 1px solid var(--line); }
+  main { grid-template-columns: 1fr; }
+  .problem { border-right: 0; border-bottom: 1px solid var(--line); }
+  .work { height: 90vh; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside>
+    <div class="brand"><h1>S&amp;AI Practice Lab</h1><p>Bash + Git practice set, Medium and Hard patterns</p></div>
+    <div class="progress"><i id="progbar"></i></div>
+    <div class="progress-label" id="proglabel"></div>
+    <div class="filters" id="filters">
+      <button class="chip" data-f="all" aria-pressed="true">All</button>
+      <button class="chip" data-f="medium" aria-pressed="false">Medium</button>
+      <button class="chip" data-f="hard" aria-pressed="false">Hard</button>
+      <button class="chip" data-f="todo" aria-pressed="false">Unsolved</button>
+    </div>
+    <ul class="qlist" id="qlist"></ul>
+  </aside>
+  <main>
+    <section class="problem">
+      <h2 id="qtitle"></h2>
+      <div class="meta" id="qmeta"></div>
+      <div class="tabs" role="tablist">
+        <button class="tab" role="tab" data-pt="problem" aria-selected="true">Problem</button>
+        <button class="tab" role="tab" data-pt="hints" aria-selected="false">Hints</button>
+        <button class="tab" role="tab" data-pt="solution" aria-selected="false">Solution</button>
+      </div>
+      <div class="stmt" id="pbody"></div>
+    </section>
+    <section class="work">
+      <div class="toolbar">
+        <span class="lang">Bash (5.2) · simulated</span>
+        <span class="kbd">⌘/Ctrl+Enter run · ⇧ to submit</span>
+        <button class="btn" id="resetCode" title="Clear the editor">Reset</button>
+        <button class="btn" id="runBtn">Run</button>
+        <button class="btn primary" id="submitBtn">Submit</button>
+      </div>
+      <div class="editor">
+        <div class="gutter" id="gutter">1</div>
+        <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Bash script editor"></textarea>
+      </div>
+      <div class="otabs" role="tablist">
+        <button class="tab" data-ot="output" aria-selected="true">Output</button>
+        <button class="tab" data-ot="tests" aria-selected="false">Test results</button>
+        <button class="tab" data-ot="files" aria-selected="false">Final files</button>
+        <button class="tab" data-ot="terminal" aria-selected="false">Terminal</button>
+        <span class="status" id="status"></span>
+      </div>
+      <div class="opane" id="opane"></div>
+    </section>
+  </main>
+</div>
+<script>
+/* S&AI Practice Lab — simulated Bash 5 + Git engine (runs in browser and Node) */
+(function (G) {
+'use strict';
+
+const HOME = '/home/student';
+let clock = Date.UTC(2026, 11, 7, 4, 30, 0);
+function tick() { clock += 61000; return clock; }
+
+/* ---------------- file system ---------------- */
+class Node {
+  constructor(type, mode) {
+    this.type = type; this.mode = mode; this.mtime = tick();
+    if (type === 'dir') this.children = new Map(); else this.content = '';
+  }
+}
+function can(n, p) { const b = p === 'r' ? 4 : p === 'w' ? 2 : 1; return ((n.mode >> 6) & b) !== 0; }
+function cloneNode(n) {
+  const c = new Node(n.type, n.mode); c.mtime = n.mtime;
+  if (n.type === 'dir') { for (const [k, v] of n.children) c.children.set(k, cloneNode(v)); if (n.git) c.git = cloneRepo(n.git); }
+  else c.content = n.content;
+  return c;
+}
+function cloneRepo(r) {
+  return { commits: Object.assign({}, r.commits), head: r.head, index: new Map(r.index),
+    remotes: Object.assign({}, r.remotes), remoteRef: r.remoteRef };
+}
+
+class FS {
+  constructor() {
+    this.root = new Node('dir', 0o755);
+    this.remotes = {};
+    this.mkdirs('/home/student'); this.mkdirs('/tmp').mode = 0o777;
+    this.mkdirs('/usr/bin'); this.mkdirs('/dev');
+  }
+  clone() {
+    const f = Object.create(FS.prototype); f.root = cloneNode(this.root); f.remotes = {};
+    for (const [u, r] of Object.entries(this.remotes))
+      f.remotes[u] = { commits: Object.assign({}, r.commits), head: r.head, onClone: r.onClone, cloned: r.cloned };
+    return f;
+  }
+  static parts(path, cwd) {
+    if (path === '~' || path.startsWith('~/')) path = HOME + path.slice(1);
+    const out = path.startsWith('/') ? [] : (cwd || '/').split('/').filter(Boolean);
+    for (const p of path.split('/')) {
+      if (!p || p === '.') continue;
+      if (p === '..') out.pop(); else out.push(p);
+    }
+    return out;
+  }
+  static abs(path, cwd) { return '/' + FS.parts(path, cwd).join('/'); }
+  // unchecked access (used by graders / setup)
+  get(path, cwd) {
+    let n = this.root;
+    for (const p of FS.parts(path, cwd || HOME)) {
+      if (!n || n.type !== 'dir') return null;
+      n = n.children.get(p);
+    }
+    return n || null;
+  }
+  mkdirs(path, mode) {
+    let n = this.root;
+    for (const p of FS.parts(path, HOME)) {
+      let c = n.children.get(p);
+      if (!c) { c = new Node('dir', mode == null ? 0o755 : mode); n.children.set(p, c); }
+      n = c;
+    }
+    return n;
+  }
+  put(path, content, mode) {
+    const ps = FS.parts(path, HOME); const name = ps.pop();
+    const d = this.mkdirs('/' + ps.join('/'));
+    const f = new Node('file', mode == null ? 0o644 : mode); f.content = content; d.children.set(name, f); return f;
+  }
+  // permission-checked resolution. returns {node,parent,name,err,path}
+  resolve(path, cwd, followLast) {
+    const ps = FS.parts(path, cwd);
+    let n = this.root, parent = null;
+    for (let i = 0; i < ps.length; i++) {
+      if (n.type !== 'dir') return { err: 'Not a directory' };
+      if (!can(n, 'x')) return { err: 'Permission denied' };
+      parent = n;
+      const c = n.children.get(ps[i]);
+      if (!c) {
+        if (i === ps.length - 1) return { node: null, parent: n, name: ps[i], abs: '/' + ps.join('/') };
+        return { err: 'No such file or directory' };
+      }
+      n = c;
+    }
+    return { node: n, parent, name: ps[ps.length - 1], abs: '/' + ps.join('/') };
+  }
+}
+
+/* ---------------- lexer / parser ---------------- */
+// word = array of segments {s, q}  q: 0 unquoted, 1 literal (single quote / escaped), 2 double-quoted
+function lex(src) {
+  const toks = []; let i = 0; const n = src.length;
+  const pendingHere = [];
+  function isOpStart(c) { return ';&|<>\n'.includes(c); }
+  while (i < n) {
+    const c = src[i];
+    if (c === ' ' || c === '\t' || c === '\r') { i++; continue; }
+    if (c === '\\' && src[i + 1] === '\n') { i += 2; continue; }
+    if (c === '#') { while (i < n && src[i] !== '\n') i++; continue; }
+    if (c === '\n') {
+      toks.push({ op: '\n' }); i++;
+      // collect heredoc bodies
+      while (pendingHere.length) {
+        const h = pendingHere.shift(); const lines = [];
+        while (i < n) {
+          let e = src.indexOf('\n', i); if (e < 0) e = n;
+          let line = src.slice(i, e); i = e + 1;
+          const cmp = h.strip ? line.replace(/^\t+/, '') : line;
+          if (cmp.replace(/\r$/, '') === h.delim) break;
+          lines.push(h.strip ? line.replace(/^\t+/, '') : line);
+        }
+        h.tok.body = lines.length ? lines.join('\n') + '\n' : '';
+      }
+      continue;
+    }
+    // operators
+    const two = src.slice(i, i + 2), three = src.slice(i, i + 3);
+    let op = null;
+    if (three === '<<-') op = '<<-';
+    else if (two === '&&' || two === '||' || two === '>>' || two === '<<' || two === '&>' || two === '2>') {
+      op = two;
+      if (two === '2>' ) {
+        if (src.slice(i, i + 4) === '2>&1') op = '2>&1'; else if (three === '2>>') op = '2>>';
+      }
+      if (two === '&>' && three === '&>>') op = '&>>';
+    }
+    else if (two === '>&' && src[i + 2] === '2') op = '>&2';
+    else if (c === ';' || c === '|' || c === '>' || c === '<' || c === '&') op = c;
+    if (op && op === '2>' && i > 0 && !/\s/.test(src[i - 1]) && toks.length && !toks[toks.length-1].op) op = null;
+    if (op) {
+      i += op.length;
+      if (op === '<<' || op === '<<-') {
+        while (src[i] === ' ' || src[i] === '\t') i++;
+        let d = ''; let quoted = false;
+        while (i < n && !/[\s;&|<>]/.test(src[i])) {
+          if (src[i] === "'" || src[i] === '"') { quoted = true; const q = src[i++]; while (i < n && src[i] !== q) d += src[i++]; i++; }
+          else if (src[i] === '\\') { quoted = true; d += src[i + 1]; i += 2; }
+          else d += src[i++];
+        }
+        const t = { op: '<<', delim: d, quoted, body: '' };
+        pendingHere.push({ delim: d, strip: op === '<<-', tok: t }); toks.push(t);
+      } else toks.push({ op });
+      continue;
+    }
+    // word
+    const segs = [];
+    while (i < n) {
+      const ch = src[i];
+      if (/[ \t\r\n]/.test(ch) || isOpStart(ch)) break;
+      if (ch === "'") {
+        const e = src.indexOf("'", i + 1); const end = e < 0 ? n : e;
+        segs.push({ s: src.slice(i + 1, end), q: 1 }); i = end + 1;
+      } else if (ch === '"') {
+        i++; let s = '';
+        while (i < n && src[i] !== '"') {
+          if (src[i] === '\\' && '"\\$`\n'.includes(src[i + 1])) {
+            if (src[i + 1] === '$') { if (s) segs.push({ s, q: 2 }); s = ''; segs.push({ s: '$', q: 1 }); }
+            else if (src[i + 1] !== '\n') s += src[i + 1];
+            i += 2;
+          } else s += src[i++];
+        }
+        i++; segs.push({ s, q: 2 });
+      } else if (ch === '\\') {
+        if (i + 1 < n) segs.push({ s: src[i + 1], q: 1 }); i += 2;
+      } else if (ch === '$' && src[i + 1] === '(') {
+        // command substitution $( ... ) — capture raw
+        let depth = 1, j = i + 2;
+        while (j < n && depth) { if (src[j] === '(') depth++; else if (src[j] === ')') depth--; j++; }
+        segs.push({ s: src.slice(i + 2, j - 1), q: 0, sub: true }); i = j;
+      } else {
+        let s = '';
+        while (i < n && !/[ \t\r\n'"\\]/.test(src[i]) && !isOpStart(src[i]) && !(src[i] === '$' && src[i + 1] === '(')) s += src[i++];
+        segs.push({ s, q: 0 });
+      }
+    }
+    toks.push({ word: segs });
+  }
+  return toks;
+}
+
+function parse(toks) {
+  // returns list of {pipeline:[cmd], op}
+  const list = []; let pipeline = []; let cmd = { words: [], redirs: [] };
+  let i = 0;
+  function endCmd() { if (cmd.words.length || cmd.redirs.length) pipeline.push(cmd); cmd = { words: [], redirs: [] }; }
+  function endPipe(op) { endCmd(); if (pipeline.length) list.push({ pipeline, op }); else if (list.length && op !== '\n' && op !== ';') list[list.length-1].op = op; pipeline = []; }
+  while (i < toks.length) {
+    const t = toks[i];
+    if (t.word) { cmd.words.push(t.word); i++; continue; }
+    const op = t.op;
+    if (op === '|') { endCmd(); i++; continue; }
+    if (op === ';' || op === '\n' || op === '&&' || op === '||' || op === '&') { endPipe(op === '\n' || op === '&' ? ';' : op); i++; continue; }
+    if (op === '<<') { cmd.redirs.push({ op: '<<', body: t.body, quoted: t.quoted }); i++; continue; }
+    if (op === '2>&1' || op === '>&2') { cmd.redirs.push({ op }); i++; continue; }
+    // redirection with target
+    const tgt = toks[i + 1];
+    if (!tgt || !tgt.word) throw new Error("syntax error near unexpected token `" + (tgt ? (tgt.op === '\n' ? 'newline' : tgt.op) : 'newline') + "'");
+    cmd.redirs.push({ op, target: tgt.word }); i += 2;
+  }
+  endPipe(';');
+  return list;
+}
+
+/* ---------------- helpers ---------------- */
+function globToRe(pat) {
+  // pat contains glob chars; '\\x' means literal x
+  let re = '';
+  for (let i = 0; i < pat.length; i++) {
+    const c = pat[i];
+    if (c === '\\') { re += (pat[i + 1] || '').replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&'); i++; }
+    else if (c === '*') re += '[^/]*';
+    else if (c === '?') re += '[^/]';
+    else if (c === '[') {
+      const e = pat.indexOf(']', i + 2);
+      if (e < 0) { re += '\\['; continue; }
+      let body = pat.slice(i + 1, e); if (body[0] === '!') body = '^' + body.slice(1);
+      re += '[' + body.replace(/\\/g, '\\\\') + ']'; i = e;
+    } else re += c.replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&');
+  }
+  return new RegExp('^' + re + '$');
+}
+function hasGlob(pat) {
+  for (let i = 0; i < pat.length; i++) { if (pat[i] === '\\') { i++; continue; } if ('*?['.includes(pat[i])) return true; }
+  return false;
+}
+function unesc(p) { return p.replace(/\\(.)/g, '$1'); }
+function modeStr(n) {
+  const m = n.mode; let s = n.type === 'dir' ? 'd' : '-';
+  for (const sh of [6, 3, 0]) { const b = (m >> sh) & 7; s += (b & 4 ? 'r' : '-') + (b & 2 ? 'w' : '-') + (b & 1 ? 'x' : '-'); }
+  return s;
+}
+const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+function fmtTime(t) {
+  const d = new Date(t + 5.5 * 3600e3);
+  const p = x => String(x).padStart(2, '0');
+  return MON[d.getUTCMonth()] + ' ' + String(d.getUTCDate()).padStart(2, ' ') + ' ' + p(d.getUTCHours()) + ':' + p(d.getUTCMinutes());
+}
+function cmpC(a, b) { return a < b ? -1 : a > b ? 1 : 0; }
+function hex(n) { let s = ''; let x = n >>> 0; for (let i = 0; i < 40; i++) { x = (x * 1103515245 + 12345 + i * 7919) >>> 0; s += (x >>> 24 & 15).toString(16); } return s; }
+let hashSeed = 4242;
+
+function parseMode(spec, old, isDir) {
+  if (/^[0-7]{1,4}$/.test(spec)) return parseInt(spec, 8) & 0o777;
+  let m = old;
+  for (const clause of spec.split(',')) {
+    const mm = /^([ugoa]*)([-+=])([rwxX]*)$/.exec(clause);
+    if (!mm) return null;
+    let who = mm[1] || 'a'; if (who.includes('a')) who = 'ugo';
+    let bits = 0;
+    for (const ch of mm[3]) bits |= ch === 'r' ? 4 : ch === 'w' ? 2 : ch === 'x' ? 1 : (isDir || (old & 0o111)) ? 1 : 0;
+    for (const w of who) {
+      const sh = w === 'u' ? 6 : w === 'g' ? 3 : 0;
+      if (mm[2] === '+') m |= bits << sh;
+      else if (mm[2] === '-') m &= ~(bits << sh);
+      else m = (m & ~(7 << sh)) | (bits << sh);
+    }
+  }
+  return m;
+}
+
+function expandBraces(str) {
+  // str uses \\ escapes for literal chars; expand first unescaped {a,b}
+  let depth = 0, start = -1;
+  for (let i = 0; i < str.length; i++) {
+    const c = str[i];
+    if (c === '\\') { i++; continue; }
+    if (c === '{') { if (depth === 0) start = i; depth++; }
+    else if (c === '}' && depth) {
+      depth--;
+      if (depth === 0) {
+        const inner = str.slice(start + 1, i);
+        const parts = []; let d = 0, last = 0;
+        for (let j = 0; j < inner.length; j++) {
+          if (inner[j] === '\\') { j++; continue; }
+          if (inner[j] === '{') d++; else if (inner[j] === '}') d--;
+          else if (inner[j] === ',' && d === 0) { parts.push(inner.slice(last, j)); last = j + 1; }
+        }
+        parts.push(inner.slice(last));
+        if (parts.length < 2) { const r = /^(-?\d+)\.\.(-?\d+)$/.exec(inner); if (!r) continue;
+          const a = +r[1], b = +r[2]; parts.length = 0; for (let k = a; a <= b ? k <= b : k >= b; k += a <= b ? 1 : -1) parts.push(String(k)); }
+        const pre = str.slice(0, start), post = str.slice(i + 1);
+        return parts.flatMap(p => expandBraces(pre + p + post));
+      }
+    }
+  }
+  return [str];
+}
+
+/* ---------------- shell ---------------- */
+class Shell {
+  constructor(fs, opts) {
+    this.fs = fs; this.cwd = (opts && opts.cwd) || HOME; this.oldpwd = this.cwd;
+    this.vars = { HOME, USER: 'student', PATH: '/home/student/bin:/usr/local/bin:/usr/bin:/bin', PWD: this.cwd, SHELL: '/bin/bash' };
+    this.status = 0; this.tty = !!(opts && opts.tty); this.depth = (opts && opts.depth) || 0;
+    this.out = []; this.exited = false; this.args = (opts && opts.args) || [];
+    this.history = [];
+  }
+  emit(stream, s) { if (!s) return; const l = this.out[this.out.length - 1]; if (l && l.t === stream) l.s += s; else this.out.push({ t: stream, s }); }
+  run(src) {
+    let list;
+    try { list = parse(lex(src)); } catch (e) { this.emit('err', 'bash: ' + e.message + '\n'); this.status = 2; return this.status; }
+    let skip = false;
+    for (let k = 0; k < list.length && !this.exited; k++) {
+      const item = list[k];
+      if (!skip) this.status = this.runPipeline(item.pipeline);
+      skip = item.op === '&&' ? this.status !== 0 : item.op === '||' ? this.status === 0 : false;
+    }
+    return this.status;
+  }
+  expandVars(s) {
+    return s.replace(/\$(\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*)|([0-9#?@*]))/g, (m, _a, b, c, d) => {
+      const k = b || c || d;
+      if (k === '?') return String(this.status);
+      if (k === '#') return String(this.args.length);
+      if (k === '@' || k === '*') return this.args.join(' ');
+      if (/^[0-9]$/.test(k)) return k === '0' ? 'bash' : (this.args[+k - 1] || '');
+      if (k === 'PWD') return this.cwd;
+      return this.vars[k] != null ? this.vars[k] : '';
+    });
+  }
+  cmdSub(src) {
+    const sh = new Shell(this.fs, { cwd: this.cwd, depth: this.depth + 1, args: this.args }); sh.vars = Object.assign({}, this.vars);
+    sh.run(src);
+    let o = ''; for (const x of sh.out) { if (x.t === 'out') o += x.s; else this.emit('err', x.s); }
+    return o.replace(/\n+$/, '');
+  }
+  // expand a word into list of strings
+  expandWord(segs, noGlob) {
+    // build pattern string with escapes; track whether any unquoted glob chars
+    let pat = '', anyUnquoted = false, quotedAny = false;
+    for (const sg of segs) {
+      if (sg.sub) { const v = this.cmdSub(sg.s); pat += v.replace(/[\\*?[\]{}]/g, '\\$&'); continue; }
+      if (sg.q === 1) { pat += sg.s.replace(/[\\*?[\]{},]/g, '\\$&'); quotedAny = true; }
+      else if (sg.q === 2) { pat += this.expandVars(sg.s).replace(/[\\*?[\]{},]/g, '\\$&'); quotedAny = true; }
+      else {
+        let s = sg.s;
+        if (s.startsWith('~') && pat === '') s = s.replace(/^~(?=\/|$)/, HOME);
+        s = this.expandVars(s.replace(/\\/g, '\\\\'));
+        pat += s; anyUnquoted = true;
+      }
+    }
+    let words = anyUnquoted ? expandBraces(pat) : [pat];
+    const res = [];
+    for (const w of words) {
+      if (!noGlob && anyUnquoted && hasGlob(w)) {
+        const m = this.glob(w);
+        if (m.length) { res.push(...m); continue; }
+      }
+      const u = unesc(w);
+      if (u === '' && !quotedAny && anyUnquoted) continue; // empty unquoted expansion vanishes
+      res.push(u);
+    }
+    return res;
+  }
+  glob(pat) {
+    const absolute = pat.startsWith('/');
+    const comps = pat.split('/').filter((c, i) => c !== '' || i === 0);
+    let cur = [{ path: absolute ? '' : null, node: null }];
+    const start = absolute ? '/' : this.cwd;
+    cur = [{ rel: absolute ? '' : '', abs: start }];
+    const parts = absolute ? comps.slice(1) : comps;
+    for (let ci = 0; ci < parts.length; ci++) {
+      const c = parts[ci]; const next = [];
+      for (const it of cur) {
+        const r = this.fs.resolve(it.abs, '/');
+        if (!r.node || r.node.type !== 'dir') continue;
+        if (!hasGlob(c)) {
+          const name = unesc(c);
+          if (name === '.' || name === '..') { next.push({ rel: it.rel + (it.rel || absolute ? '/' : '') + name, abs: FS.abs(name, it.abs) }); continue; }
+          if (!can(r.node, 'x')) continue;
+          if (r.node.children.has(name)) next.push({ rel: (it.rel === '' && !absolute) ? name : it.rel + '/' + name, abs: (it.abs === '/' ? '' : it.abs) + '/' + name });
+          continue;
+        }
+        if (!can(r.node, 'r') || !can(r.node, 'x')) continue;
+        const re = globToRe(c); const dotOk = c.startsWith('.') || c.startsWith('\\.');
+        const names = [...r.node.children.keys()].sort(cmpC);
+        for (const nm of names) {
+          if (nm.startsWith('.') && !dotOk) continue;
+          if (!re.test(nm)) continue;
+          if (ci < parts.length - 1 && r.node.children.get(nm).type !== 'dir') continue;
+          next.push({ rel: (it.rel === '' && !absolute) ? nm : it.rel + '/' + nm, abs: (it.abs === '/' ? '' : it.abs) + '/' + nm });
+        }
+      }
+      cur = next;
+      if (!cur.length) return [];
+    }
+    return cur.map(x => x.rel).sort(cmpC);
+  }
+
+  runPipeline(cmds) {
+    let input = null, status = 0;
+    for (let k = 0; k < cmds.length; k++) {
+      const last = k === cmds.length - 1;
+      const r = this.runCmd(cmds[k], input, !last);
+      input = r.stdout; status = r.status;
+      if (this.exited) break;
+    }
+    return status;
+  }
+
+  openWrite(path, append) {
+    if (path === '/dev/null') return { ok: true, nul: true };
+    const r = this.fs.resolve(path, this.cwd);
+    if (r.err) return { err: r.err };
+    if (r.node) {
+      if (r.node.type === 'dir') return { err: 'Is a directory' };
+      if (!can(r.node, 'w')) return { err: 'Permission denied' };
+      if (!append) { r.node.content = ''; r.node.mtime = tick(); }
+      return { ok: true, node: r.node };
+    }
+    if (!can(r.parent, 'w') || !can(r.parent, 'x')) return { err: 'Permission denied' };
+    const f = new Node('file', 0o644); r.parent.children.set(r.name, f);
+    return { ok: true, node: f };
+  }
+
+  runCmd(cmd, stdin, piped) {
+    // expand words
+    let argv = [];
+    for (const w of cmd.words) argv.push(...this.expandWord(w));
+    // assignments
+    while (argv.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(argv[0]) && cmd.words.length) {
+      const a = argv.shift(); const eq = a.indexOf('='); this.vars[a.slice(0, eq)] = a.slice(eq + 1);
+    }
+    let errTo = null, outTo = null, errToOut = false;
+    for (const rd of cmd.redirs) {
+      if (rd.op === '<<') { stdin = rd.quoted ? rd.body : this.expandVars(rd.body); continue; }
+      if (rd.op === '2>&1') { errToOut = true; continue; }
+      if (rd.op === '>&2') { outTo = { toErr: true }; continue; }
+      const tw = this.expandWord(rd.target, true); const t = tw[0] || '';
+      if (rd.op === '<') {
+        if (t === '/dev/null') { stdin = ''; continue; }
+        const r = this.fs.resolve(t, this.cwd);
+        if (r.err || !r.node) { this.emit('err', 'bash: ' + t + ': ' + (r.err || 'No such file or directory') + '\n'); return { stdout: '', status: 1 }; }
+        if (!can(r.node, 'r')) { this.emit('err', 'bash: ' + t + ': Permission denied\n'); return { stdout: '', status: 1 }; }
+        stdin = r.node.content; continue;
+      }
+      const append = rd.op === '>>' || rd.op === '2>>' || rd.op === '&>>';
+      const o = this.openWrite(t, append);
+      if (o.err) { this.emit('err', 'bash: ' + t + ': ' + o.err + '\n'); return { stdout: '', status: 1 }; }
+      if (rd.op === '2>' || rd.op === '2>>') errTo = o;
+      else if (rd.op === '&>' || rd.op === '&>>') { outTo = o; errTo = o; }
+      else outTo = o;
+    }
+    if (!argv.length) return { stdout: '', status: 0 };
+    let stdout = '';
+    const io = {
+      stdin: stdin == null ? '' : stdin, hasStdin: stdin != null,
+      out: s => { stdout += s; },
+      err: s => {
+        if (errTo) { if (!errTo.nul) errTo.node.content += s; }
+        else if (errToOut) stdout += s;
+        else this.emit('err', s);
+      }
+    };
+    let status;
+    try { status = this.exec(argv, io); }
+    catch (e) { io.err('bash: internal error: ' + e.message + '\n'); status = 1; }
+    if (outTo) {
+      if (outTo.toErr) io.err(stdout);
+      else if (!outTo.nul) { outTo.node.content += stdout; outTo.node.mtime = tick(); }
+      stdout = '';
+    }
+    if (!piped && stdout) { this.emit('out', stdout); stdout = ''; }
+    return { stdout, status: status | 0 };
+  }
+
+  exec(argv, io) {
+    const name = argv[0], args = argv.slice(1);
+    const fn = CMDS[name];
+    if (fn) return fn.call(this, args, io, name);
+    // path execution
+    let target = null;
+    if (name.includes('/')) target = name;
+    else {
+      for (const d of this.vars.PATH.split(':')) {
+        const n = this.fs.get(d + '/' + name, '/');
+        if (n && n.type === 'file') { target = d + '/' + name; break; }
+      }
+    }
+    if (!target) { io.err(name + ': command not found\n'); return 127; }
+    const r = this.fs.resolve(target, this.cwd);
+    if (r.err) { io.err('bash: ' + name + ': ' + r.err + '\n'); return 126; }
+    if (!r.node) { io.err('bash: ' + name + ': No such file or directory\n'); return 127; }
+    if (r.node.type === 'dir') { io.err('bash: ' + name + ': Is a directory\n'); return 126; }
+    if (!can(r.node, 'x') || !can(r.node, 'r')) { io.err('bash: ' + name + ': Permission denied\n'); return 126; }
+    return this.runScript(r.node.content, args, io);
+  }
+  runScript(src, args, io) {
+    if (this.depth > 8) { io.err('bash: maximum nesting reached\n'); return 1; }
+    const sh = new Shell(this.fs, { cwd: this.cwd, depth: this.depth + 1, args });
+    sh.vars = Object.assign({}, this.vars);
+    const st = sh.run(src.replace(/^#!.*\n/, ''));
+    for (const x of sh.out) (x.t === 'out' ? io.out : io.err)(x.s);
+    return sh.exitCode != null ? sh.exitCode : st;
+  }
+  readFile(path, io, cmd) {
+    if (path === '-') return io.stdin;
+    if (path === '/dev/null') return '';
+    const r = this.fs.resolve(path, this.cwd);
+    if (r.err) { io.err(cmd + ': ' + path + ': ' + r.err + '\n'); return null; }
+    if (!r.node) { io.err(cmd + ': ' + path + ': No such file or directory\n'); return null; }
+    if (r.node.type === 'dir') { io.err(cmd + ': ' + path + ': Is a directory\n'); return null; }
+    if (!can(r.node, 'r')) { io.err(cmd + ': ' + path + ': Permission denied\n'); return null; }
+    return r.node.content;
+  }
+}
+
+/* option parser: returns {flags:Set, pos:[], bad} */
+function opts(args, allowed, cmd, io, valueOpts) {
+  const flags = new Set(), pos = [], vals = {}; let endOpts = false;
+  valueOpts = valueOpts || '';
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (endOpts || a === '-' || !a.startsWith('-')) { pos.push(a); continue; }
+    if (a === '--') { endOpts = true; continue; }
+    if (a.startsWith('--')) {
+      const long = a.slice(2).split('=')[0];
+      const map = { recursive: 'r', force: 'f', all: 'a', parents: 'p', verbose: 'v', 'no-clobber': 'n', interactive: 'i', 'almost-all': 'A' };
+      if (map[long] && allowed.includes(map[long])) { flags.add(map[long]); continue; }
+      if (allowed.includes('*')) { flags.add(a); continue; }
+      io.err(cmd + ": unrecognized option '" + a + "'\n"); return { bad: true };
+    }
+    for (let j = 1; j < a.length; j++) {
+      const ch = a[j];
+      if (valueOpts.includes(ch)) { vals[ch] = a.slice(j + 1) || args[++i]; break; }
+      if (!allowed.includes(ch)) { io.err(cmd + ": invalid option -- '" + ch + "'\nTry '" + cmd + " --help' for more information.\n"); return { bad: true }; }
+      flags.add(ch);
+    }
+  }
+  return { flags, pos, vals };
+}
+
+function nodeSize(n) { return n.type === 'dir' ? 4096 : new TextEncoder().encode(n.content).length; }
+
+/* ---------------- commands ---------------- */
+const CMDS = {};
+CMDS[':'] = CMDS['true'] = () => 0;
+CMDS['false'] = () => 1;
+CMDS.clear = function () { this.out.push({ t: 'clear', s: '' }); return 0; };
+CMDS.exit = function (args) { this.exited = true; this.exitCode = args[0] ? +args[0] : this.status; return this.exitCode; };
+CMDS.whoami = (a, io) => { io.out('student\n'); return 0; };
+CMDS.hostname = (a, io) => { io.out('sai-lab\n'); return 0; };
+CMDS.date = (a, io) => { io.out(new Date(clock).toUTCString() + '\n'); return 0; };
+CMDS.pwd = function (a, io) { io.out(this.cwd + '\n'); return 0; };
+CMDS.export = function (args) { for (const a of args) { const e = a.indexOf('='); if (e > 0) this.vars[a.slice(0, e)] = a.slice(e + 1); } return 0; };
+CMDS.history = function (a, io) { this.history.forEach((h, i) => io.out(String(i + 1).padStart(5) + '  ' + h + '\n')); return 0; };
+CMDS.cd = function (args, io) {
+  let t = args.filter(a => a !== '--')[0];
+  if (args.length > 1 && args[0] !== '--') { io.err('bash: cd: too many arguments\n'); return 1; }
+  if (t == null) t = HOME;
+  if (t === '-') { t = this.oldpwd; io.out(t + '\n'); }
+  const r = this.fs.resolve(t, this.cwd);
+  if (r.err) { io.err('bash: cd: ' + t + ': ' + r.err + '\n'); return 1; }
+  if (!r.node) { io.err('bash: cd: ' + t + ': No such file or directory\n'); return 1; }
+  if (r.node.type !== 'dir') { io.err('bash: cd: ' + t + ': Not a directory\n'); return 1; }
+  if (!can(r.node, 'x')) { io.err('bash: cd: ' + t + ': Permission denied\n'); return 1; }
+  this.oldpwd = this.cwd; this.cwd = r.abs || '/'; return 0;
+};
+CMDS.echo = function (args, io) {
+  let nl = true, esc = false, i = 0;
+  while (i < args.length && /^-[neE]+$/.test(args[i])) { if (args[i].includes('n')) nl = false; if (args[i].includes('e')) esc = true; if (args[i].includes('E')) esc = false; i++; }
+  let s = args.slice(i).join(' ');
+  if (esc) s = unescapeC(s);
+  io.out(s + (nl ? '\n' : '')); return 0;
+};
+function unescapeC(s) {
+  return s.replace(/\\(n|t|\\|r|a|0|e|"|')/g, (m, c) => ({ n: '\n', t: '\t', '\\': '\\', r: '\r', a: '\x07', '0': '', e: '\x1b', '"': '"', "'": "'" })[c]);
+}
+CMDS.printf = function (args, io) {
+  if (!args.length) { io.err('printf: usage: printf format [arguments]\n'); return 2; }
+  const fmt = args[0]; let rest = args.slice(1); let out = '';
+  do {
+    let used = 0;
+    out += fmt.replace(/%(-?\d*)([sdf%])|\\(n|t|\\|")/g, (m, w, c, e) => {
+      if (e) return { n: '\n', t: '\t', '\\': '\\', '"': '"' }[e];
+      if (c === '%') return '%';
+      const v = rest[used++] != null ? rest[used - 1] : '';
+      let s = c === 'd' ? String(parseInt(v || '0', 10) || 0) : v;
+      if (w) { const n = Math.abs(+w); s = w.startsWith('-') ? s.padEnd(n) : s.padStart(n); }
+      return s;
+    });
+    rest = rest.slice(used || rest.length);
+    if (!used) break;
+  } while (rest.length);
+  io.out(out); return 0;
+};
+CMDS.cat = function (args, io) {
+  const o = opts(args, 'nA', 'cat', io); if (o.bad) return 1;
+  const files = o.pos.length ? o.pos : ['-'];
+  let st = 0, all = '';
+  for (const f of files) { const c = this.readFile(f, io, 'cat'); if (c == null) { st = 1; continue; } all += c; }
+  if (o.flags.has('n')) { const lines = all.split('\n'); if (lines[lines.length - 1] === '') lines.pop(); all = lines.map((l, i) => String(i + 1).padStart(6) + '\t' + l).join('\n') + (lines.length ? '\n' : ''); }
+  if (o.flags.has('A')) all = all.replace(/\t/g, '^I').replace(/\n/g, '$\n');
+  io.out(all); return st;
+};
+CMDS.touch = function (args, io) {
+  const o = opts(args, 'c', 'touch', io); if (o.bad) return 1;
+  if (!o.pos.length) { io.err('touch: missing file operand\n'); return 1; }
+  let st = 0;
+  for (const p of o.pos) {
+    const r = this.fs.resolve(p, this.cwd);
+    if (r.err) { io.err("touch: cannot touch '" + p + "': " + r.err + '\n'); st = 1; continue; }
+    if (r.node) { r.node.mtime = tick(); continue; }
+    if (o.flags.has('c')) continue;
+    if (!can(r.parent, 'w')) { io.err("touch: cannot touch '" + p + "': Permission denied\n"); st = 1; continue; }
+    r.parent.children.set(r.name, new Node('file', 0o644));
+  }
+  return st;
+};
+CMDS.mkdir = function (args, io) {
+  const o = opts(args, 'pv', 'mkdir', io, 'm'); if (o.bad) return 1;
+  if (!o.pos.length) { io.err('mkdir: missing operand\n'); return 1; }
+  let st = 0;
+  for (const p of o.pos) {
+    const ps = FS.parts(p, this.cwd);
+    if (o.flags.has('p')) {
+      let n = this.fs.root, ok = true;
+      for (let i = 0; i < ps.length; i++) {
+        if (!can(n, 'x')) { io.err("mkdir: cannot create directory '" + p + "': Permission denied\n"); ok = false; break; }
+        let c = n.children.get(ps[i]);
+        if (c && c.type !== 'dir') { io.err("mkdir: cannot create directory '" + p + "': Not a directory\n"); ok = false; break; }
+        if (!c) {
+          if (!can(n, 'w')) { io.err("mkdir: cannot create directory '" + p + "': Permission denied\n"); ok = false; break; }
+          c = new Node('dir', 0o755); n.children.set(ps[i], c);
+          if (o.vals.m && i === ps.length - 1) c.mode = parseMode(o.vals.m, 0o755, true);
+          if (o.flags.has('v')) io.out("mkdir: created directory '" + '/' + ps.slice(0, i + 1).join('/') + "'\n");
+        }
+        n = c;
+      }
+      if (!ok) st = 1;
+      continue;
+    }
+    const r = this.fs.resolve(p, this.cwd);
+    if (r.err) { io.err("mkdir: cannot create directory '" + p + "': " + r.err + '\n'); st = 1; continue; }
+    if (r.node) { io.err("mkdir: cannot create directory '" + p + "': File exists\n"); st = 1; continue; }
+    if (!can(r.parent, 'w')) { io.err("mkdir: cannot create directory '" + p + "': Permission denied\n"); st = 1; continue; }
+    const d = new Node('dir', 0o755); if (o.vals.m) d.mode = parseMode(o.vals.m, 0o755, true);
+    r.parent.children.set(r.name, d);
+    if (o.flags.has('v')) io.out("mkdir: created directory '" + p + "'\n");
+  }
+  return st;
+};
+CMDS.rmdir = function (args, io) {
+  const o = opts(args, 'pv', 'rmdir', io); if (o.bad) return 1;
+  if (!o.pos.length) { io.err('rmdir: missing operand\n'); return 1; }
+  let st = 0;
+  const one = (p) => {
+    const r = this.fs.resolve(p, this.cwd);
+    if (r.err || !r.node) { io.err("rmdir: failed to remove '" + p + "': " + (r.err || 'No such file or directory') + '\n'); return false; }
+    if (r.node.type !== 'dir') { io.err("rmdir: failed to remove '" + p + "': Not a directory\n"); return false; }
+    if (r.node.children.size) { io.err("rmdir: failed to remove '" + p + "': Directory not empty\n"); return false; }
+    if (!can(r.parent, 'w')) { io.err("rmdir: failed to remove '" + p + "': Permission denied\n"); return false; }
+    r.parent.children.delete(r.name); return true;
+  };
+  for (const p of o.pos) {
+    if (!one(p)) { st = 1; continue; }
+    if (o.flags.has('p')) { let q = p.replace(/\/+$/, ''); while (q.includes('/')) { q = q.slice(0, q.lastIndexOf('/')); if (!q || !one(q)) break; } }
+  }
+  return st;
+};
+CMDS.rm = function (args, io) {
+  const o = opts(args, 'rRfidv', 'rm', io); if (o.bad) return 1;
+  const rec = o.flags.has('r') || o.flags.has('R'), force = o.flags.has('f');
+  if (!o.pos.length) { if (!force) { io.err('rm: missing operand\n'); return 1; } return 0; }
+  let st = 0;
+  const delTree = (dir, label) => {
+    if (!can(dir, 'r') || !can(dir, 'x')) { io.err("rm: cannot remove '" + label + "': Permission denied\n"); return false; }
+    let ok = true;
+    for (const [k, c] of [...dir.children]) {
+      if (c.type === 'dir') { if (!delTree(c, label + '/' + k)) { ok = false; continue; } }
+      if (!can(dir, 'w')) { io.err("rm: cannot remove '" + label + '/' + k + "': Permission denied\n"); ok = false; continue; }
+      dir.children.delete(k);
+    }
+    return ok;
+  };
+  for (const p of o.pos) {
+    if (/(^|\/)\.\.?\/*$/.test(p)) { io.err("rm: refusing to remove '.' or '..' directory: skipping '" + p + "'\n"); st = 1; continue; }
+    const r = this.fs.resolve(p, this.cwd);
+    if (r.err) { io.err("rm: cannot remove '" + p + "': " + r.err + '\n'); st = 1; continue; }
+    if (!r.node) { if (!force) { io.err("rm: cannot remove '" + p + "': No such file or directory\n"); st = 1; } continue; }
+    if (r.node.type === 'dir') {
+      if (!rec) {
+        if (o.flags.has('d') && !r.node.children.size) { if (!can(r.parent, 'w')) { io.err("rm: cannot remove '" + p + "': Permission denied\n"); st = 1; continue; } r.parent.children.delete(r.name); continue; }
+        io.err("rm: cannot remove '" + p + "': Is a directory\n"); st = 1; continue;
+      }
+      if (!delTree(r.node, p.replace(/\/+$/, ''))) { st = 1; continue; }
+    }
+    if (!can(r.parent, 'w')) { io.err("rm: cannot remove '" + p + "': Permission denied\n"); st = 1; continue; }
+    r.parent.children.delete(r.name);
+    if (o.flags.has('v')) io.out("removed '" + p + "'\n");
+  }
+  return st;
+};
+function copyTree(src, cmd, io, label, preserve) {
+  if (src.type === 'file') {
+    const f = new Node('file', preserve ? src.mode : src.mode & ~0o022); f.content = src.content; return f;
+  }
+  if (!can(src, 'r') || !can(src, 'x')) { io.err(cmd + ": cannot access '" + label + "': Permission denied\n"); return null; }
+  const d = new Node('dir', preserve ? src.mode : src.mode & ~0o022);
+  for (const [k, c] of src.children) {
+    if (c.type === 'file' && !can(c, 'r')) { io.err(cmd + ": cannot open '" + label + '/' + k + "' for reading: Permission denied\n"); continue; }
+    const cc = copyTree(c, cmd, io, label + '/' + k, preserve); if (cc) d.children.set(k, cc);
+  }
+  if (src.git) d.git = cloneRepo(src.git);
+  return d;
+}
+function isInside(fs, a, b) { // is abs path b inside a (or equal)?
+  return b === a || b.startsWith(a === '/' ? '/' : a + '/');
+}
+function cpmv(sh, args, io, cmd) {
+  const o = opts(args, cmd === 'cp' ? 'rRafinvpT' : 'finvT', cmd, io, 't'); if (o.bad) return 1;
+  let pos = o.pos;
+  if (o.vals.t) pos = pos.concat([o.vals.t]);
+  if (!pos.length) { io.err(cmd + ': missing file operand\n'); return 1; }
+  if (pos.length < 2) { io.err(cmd + ": missing destination file operand after '" + pos[0] + "'\n"); return 1; }
+  const dest = pos[pos.length - 1], srcs = pos.slice(0, -1);
+  const dr = sh.fs.resolve(dest, sh.cwd);
+  const destIsDir = dr.node && dr.node.type === 'dir' && !o.flags.has('T');
+  if (srcs.length > 1 && !destIsDir) { io.err(cmd + ": target '" + dest + "' is not a directory\n"); return 1; }
+  const rec = o.flags.has('r') || o.flags.has('R') || o.flags.has('a');
+  let st = 0;
+  for (const s of srcs) {
+    const sr = sh.fs.resolve(s, sh.cwd);
+    if (sr.err || !sr.node) { io.err(cmd + ": cannot " + (cmd === 'cp' ? 'stat' : 'stat') + " '" + s + "': " + (sr.err || 'No such file or directory') + '\n'); st = 1; continue; }
+    const base = sr.name;
+    let tpath = destIsDir ? (dest.replace(/\/+$/, '') + '/' + base) : dest;
+    const tr = sh.fs.resolve(tpath, sh.cwd);
+    if (tr.err) { io.err(cmd + ": cannot " + (cmd === 'cp' ? "create regular file '" : "move '" + s + "' to '") + tpath + "': " + tr.err + '\n'); st = 1; continue; }
+    if (sr.abs === tr.abs) { io.err(cmd + ": '" + s + "' and '" + tpath + "' are the same file\n"); st = 1; continue; }
+    if (sr.node.type === 'dir' && isInside(sh.fs, sr.abs, tr.abs)) { io.err(cmd + ": cannot " + (cmd === 'cp' ? 'copy' : 'move') + " '" + s + "' to a subdirectory of itself, '" + tpath + "'\n"); st = 1; continue; }
+    if (tr.node && tr.node.type === 'dir' && sr.node.type !== 'dir') { io.err(cmd + ": cannot overwrite directory '" + tpath + "' with non-directory\n"); st = 1; continue; }
+    if (tr.node && o.flags.has('n')) continue;
+    if (cmd === 'cp') {
+      if (sr.node.type === 'dir' && !rec) { io.err("cp: -r not specified; omitting directory '" + s + "'\n"); st = 1; continue; }
+      if (sr.node.type === 'file' && !can(sr.node, 'r')) { io.err("cp: cannot open '" + s + "' for reading: Permission denied\n"); st = 1; continue; }
+      if (tr.node && tr.node.type === 'file') {
+        if (!can(tr.node, 'w')) { io.err("cp: cannot create regular file '" + tpath + "': Permission denied\n"); st = 1; continue; }
+        tr.node.content = sr.node.content; tr.node.mtime = tick(); if (o.flags.has('p') || o.flags.has('a')) tr.node.mode = sr.node.mode; continue;
+      }
+      if (!can(tr.parent, 'w')) { io.err("cp: cannot create " + (sr.node.type === 'dir' ? 'directory' : 'regular file') + " '" + tpath + "': Permission denied\n"); st = 1; continue; }
+      if (tr.node && tr.node.type === 'dir') { // merge dir copy
+        const c = copyTree(sr.node, 'cp', io, s, o.flags.has('p') || o.flags.has('a')); if (!c) { st = 1; continue; }
+        for (const [k, v] of c.children) tr.node.children.set(k, v); continue;
+      }
+      const c = copyTree(sr.node, 'cp', io, s, o.flags.has('p') || o.flags.has('a'));
+      if (!c) { st = 1; continue; }
+      tr.parent.children.set(tr.name, c);
+      if (o.flags.has('v')) io.out("'" + s + "' -> '" + tpath + "'\n");
+    } else {
+      if (!can(sr.parent, 'w') || !can(sr.parent, 'x')) { io.err("mv: cannot move '" + s + "' to '" + tpath + "': Permission denied\n"); st = 1; continue; }
+      if (!can(tr.parent, 'w')) { io.err("mv: cannot move '" + s + "' to '" + tpath + "': Permission denied\n"); st = 1; continue; }
+      if (sr.node.type === 'dir' && sr.parent !== tr.parent && !can(sr.node, 'w')) { io.err("mv: cannot move '" + s + "' to '" + tpath + "': Permission denied\n"); st = 1; continue; }
+      if (tr.node && tr.node.type === 'dir') {
+        if (sr.node.type !== 'dir') { io.err("mv: cannot overwrite directory\n"); st = 1; continue; }
+        if (tr.node.children.size) { io.err("mv: cannot move '" + s + "' to '" + tpath + "': Directory not empty\n"); st = 1; continue; }
+      }
+      sr.parent.children.delete(sr.name);
+      tr.parent.children.set(tr.name, sr.node);
+      if (o.flags.has('v')) io.out("renamed '" + s + "' -> '" + tpath + "'\n");
+    }
+  }
+  return st;
+}
+CMDS.cp = function (a, io) { return cpmv(this, a, io, 'cp'); };
+CMDS.mv = function (a, io) { return cpmv(this, a, io, 'mv'); };
+CMDS.chmod = function (args, io) {
+  let rec = false; const rest = []; let endO = false;
+  for (const a of args) {
+    if (!endO && a === '--') { endO = true; continue; }
+    if (!endO && (a === '-R' || a === '--recursive')) { rec = true; continue; }
+    if (!endO && a === '-v') continue;
+    rest.push(a);
+  }
+  if (rest.length < 2) { io.err(rest.length ? "chmod: missing operand after '" + rest[0] + "'\n" : 'chmod: missing operand\n'); return 1; }
+  const spec = rest[0]; let st = 0;
+  if (parseMode(spec, 0, false) == null) { io.err("chmod: invalid mode: '" + spec + "'\n"); return 1; }
+  const apply = (n, label) => {
+    n.mode = parseMode(spec, n.mode, n.type === 'dir');
+    if (rec && n.type === 'dir') {
+      if (!can(n, 'r') || !can(n, 'x')) { io.err("chmod: cannot read directory '" + label + "': Permission denied\n"); st = 1; return; }
+      for (const [k, c] of n.children) apply(c, label + '/' + k);
+    }
+  };
+  for (const p of rest.slice(1)) {
+    const r = this.fs.resolve(p, this.cwd);
+    if (r.err || !r.node) { io.err("chmod: cannot access '" + p + "': " + (r.err || 'No such file or directory') + '\n'); st = 1; continue; }
+    apply(r.node, p);
+  }
+  return st;
+};
+CMDS.ls = function (args, io) {
+  const o = opts(args, 'aAlRd1hFtrS', 'ls', io); if (o.bad) return 1;
+  const F = o.flags; const paths = o.pos.length ? o.pos : ['.'];
+  let st = 0; const files = [], dirs = [];
+  for (const p of paths) {
+    const r = this.fs.resolve(p, this.cwd);
+    if (r.err || !r.node) { io.err("ls: cannot access '" + p + "': " + (r.err || 'No such file or directory') + '\n'); st = 2; continue; }
+    if (r.node.type === 'dir' && !F.has('d')) dirs.push([p, r.node]); else files.push([p, r.node]);
+  }
+  const fmtList = (entries) => {
+    if (F.has('l')) return entries.map(([nm, n]) => modeStr(n) + ' ' + (n.type === 'dir' ? 2 + [...n.children.values()].filter(c => c.type === 'dir').length : 1) + ' student student ' + String(nodeSize(n)).padStart(5) + ' ' + fmtTime(n.mtime) + ' ' + nm + (F.has('F') && n.type === 'dir' ? '/' : '')).join('\n') + (entries.length ? '\n' : '');
+    const names = entries.map(([nm, n]) => (/\s/.test(nm) && this.tty ? "'" + nm + "'" : nm) + (F.has('F') && n.type === 'dir' ? '/' : (F.has('F') && n.mode & 0o100 ? '*' : '')));
+    if (!names.length) return '';
+    return this.tty && !F.has('1') ? names.join('  ') + '\n' : names.join('\n') + '\n';
+  };
+  const sortE = (e) => { e.sort((a, b) => cmpC(a[0], b[0])); if (F.has('t')) e.sort((a, b) => b[1].mtime - a[1].mtime); if (F.has('S')) e.sort((a, b) => nodeSize(b[1]) - nodeSize(a[1])); if (F.has('r')) e.reverse(); return e; };
+  let out = fmtList(sortE(files));
+  const multi = paths.length > 1 || F.has('R');
+  const listDir = (label, node, first) => {
+    if (!can(node, 'r')) { io.err("ls: cannot open directory '" + label + "': Permission denied\n"); st = 2; return; }
+    let ents = [...node.children.entries()].filter(([k]) => F.has('a') || F.has('A') || !k.startsWith('.'));
+    if (F.has('a')) ents = ents.concat([['.', node], ['..', node]]);
+    sortE(ents);
+    if (multi) out += (out && !first ? '\n' : (out ? '\n' : '')) + label + ':\n';
+    if (F.has('l')) {
+      if (!can(node, 'x')) { out += ents.map(([k]) => '?????????? ? ? ? ? ? ' + k).join('\n') + '\n'; return; }
+      out += 'total ' + ents.length * 4 + '\n';
+    }
+    out += fmtList(ents);
+    if (F.has('R') && can(node, 'x')) for (const [k, c] of ents) if (c.type === 'dir' && k !== '.' && k !== '..') listDir(label.replace(/\/$/, '') + '/' + k, c, false);
+  };
+  sortE(dirs).forEach(([p, n], i) => listDir(p, n, i === 0 && !files.length));
+  io.out(out); return st;
+};
+CMDS.tree = function (args, io) {
+  const o = opts(args, 'adpL', 'tree', io); if (o.bad) return 1;
+  const p = o.pos[0] || '.';
+  const r = this.fs.resolve(p, this.cwd);
+  if (r.err || !r.node) { io.err(p + ' [error opening dir]\n'); return 2; }
+  let nd = 0, nf = 0;
+  const lines = [p];
+  const walk = (n, pre) => {
+    if (!can(n, 'r') || !can(n, 'x')) { lines[lines.length - 1] += '  [error opening dir]'; return; }
+    const ents = [...n.children.entries()].filter(([k, c]) => (o.flags.has('a') || !k.startsWith('.')) && (!o.flags.has('d') || c.type === 'dir')).sort((a, b) => cmpC(a[0], b[0]));
+    ents.forEach(([k, c], i) => {
+      const last = i === ents.length - 1;
+      lines.push(pre + (last ? '└── ' : '├── ') + (o.flags.has('p') ? '[' + modeStr(c) + ']  ' : '') + k);
+      if (c.type === 'dir') { nd++; walk(c, pre + (last ? '    ' : '│   ')); } else nf++;
+    });
+  };
+  walk(r.node, '');
+  io.out(lines.join('\n') + '\n\n' + nd + ' director' + (nd === 1 ? 'y' : 'ies') + ', ' + nf + ' file' + (nf === 1 ? '' : 's') + '\n');
+  return 0;
+};
+CMDS.stat = function (args, io) {
+  let fmt = null; const pos = [];
+  for (let i = 0; i < args.length; i++) { if (args[i] === '-c' || args[i] === '--format') fmt = args[++i]; else if (args[i].startsWith('--format=')) fmt = args[i].slice(9); else if (args[i].startsWith('-c')) fmt = args[i].slice(2); else pos.push(args[i]); }
+  let st = 0;
+  for (const p of pos) {
+    const r = this.fs.resolve(p, this.cwd);
+    if (r.err || !r.node) { io.err("stat: cannot statx '" + p + "': " + (r.err || 'No such file or directory') + '\n'); st = 1; continue; }
+    const n = r.node;
+    if (fmt) io.out(fmt.replace(/%([aAnsFU])/g, (m, c) => ({ a: n.mode.toString(8), A: modeStr(n), n: p, s: String(nodeSize(n)), F: n.type === 'dir' ? 'directory' : 'regular file', U: 'student' })[c]) + '\n');
+    else io.out('  File: ' + p + '\n  Size: ' + nodeSize(n) + '\t' + (n.type === 'dir' ? 'directory' : 'regular file') + '\nAccess: (0' + n.mode.toString(8).padStart(3, '0') + '/' + modeStr(n) + ')  Uid: ( 1000/ student)   Gid: ( 1000/ student)\n');
+  }
+  return st;
+};
+function splitLines(s) { const l = s.split('\n'); if (l[l.length - 1] === '') l.pop(); return l; }
+function joinLines(l) { return l.length ? l.join('\n') + '\n' : ''; }
+function inputs(sh, files, io, cmd) {
+  if (!files.length) return [{ name: '(standard input)', text: io.stdin }];
+  const r = []; for (const f of files) { const c = sh.readFile(f, io, cmd); if (c != null) r.push({ name: f, text: c }); else r.bad = true; }
+  return r;
+}
+CMDS.head = CMDS.tail = function (args, io, name) {
+  let n = 10, plus = false; const files = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === '-n') { const v = args[++i] || '10'; plus = v.startsWith('+'); n = parseInt(v.replace('+', ''), 10); }
+    else if (/^-n[+-]?\d+$/.test(a)) { plus = a[2] === '+'; n = parseInt(a.slice(2).replace('+', ''), 10); }
+    else if (/^-\d+$/.test(a)) n = +a.slice(1);
+    else files.push(a);
+  }
+  const ins = inputs(this, files, io, name);
+  ins.forEach((f, i) => {
+    if (ins.length > 1) io.out((i ? '\n' : '') + '==> ' + f.name + ' <==\n');
+    const l = splitLines(f.text);
+    io.out(joinLines(name === 'head' ? (n < 0 ? l.slice(0, n) : l.slice(0, n)) : (plus ? l.slice(Math.max(0, n - 1)) : l.slice(Math.max(0, l.length - n)))));
+  });
+  return ins.bad ? 1 : 0;
+};
+CMDS.wc = function (args, io) {
+  const o = opts(args, 'lwc', 'wc', io); if (o.bad) return 1;
+  const F = o.flags.size ? o.flags : new Set(['l', 'w', 'c']);
+  const ins = inputs(this, o.pos, io, 'wc'); const tot = [0, 0, 0];
+  const row = (v, nm) => { const parts = []; if (F.has('l')) parts.push(v[0]); if (F.has('w')) parts.push(v[1]); if (F.has('c')) parts.push(v[2]); const w = parts.length > 1 || o.pos.length ? 7 : 0; return parts.map(x => String(x).padStart(o.pos.length && parts.length === 1 ? 0 : w)).join(' ') + (nm ? ' ' + nm : '') + '\n'; };
+  for (const f of ins) { const v = [(f.text.match(/\n/g) || []).length, (f.text.match(/\S+/g) || []).length, new TextEncoder().encode(f.text).length]; v.forEach((x, i) => tot[i] += x); io.out(row(v, o.pos.length ? f.name : '')); }
+  if (ins.length > 1) io.out(row(tot, 'total'));
+  return ins.bad ? 1 : 0;
+};
+CMDS.sort = function (args, io) {
+  const o = opts(args, 'rnuf', 'sort', io); if (o.bad) return 1;
+  let l = []; for (const f of inputs(this, o.pos, io, 'sort')) l = l.concat(splitLines(f.text));
+  if (o.flags.has('n')) l.sort((a, b) => parseFloat(a) - parseFloat(b) || cmpC(a, b)); else if (o.flags.has('f')) l.sort((a, b) => cmpC(a.toLowerCase(), b.toLowerCase())); else l.sort(cmpC);
+  if (o.flags.has('r')) l.reverse();
+  if (o.flags.has('u')) l = l.filter((x, i) => i === 0 || x !== l[i - 1]);
+  io.out(joinLines(l)); return 0;
+};
+CMDS.uniq = function (args, io) {
+  const o = opts(args, 'c', 'uniq', io); if (o.bad) return 1;
+  const l = splitLines(inputs(this, o.pos.slice(0, 1), io, 'uniq')[0]?.text || ''); const out = [];
+  for (const x of l) { if (out.length && out[out.length - 1][0] === x) out[out.length - 1][1]++; else out.push([x, 1]); }
+  io.out(joinLines(out.map(([x, c]) => o.flags.has('c') ? String(c).padStart(7) + ' ' + x : x))); return 0;
+};
+CMDS.rev = function (args, io) { io.out(joinLines(splitLines(inputs(this, args, io, 'rev')[0]?.text || '').map(x => [...x].reverse().join('')))); return 0; };
+CMDS.tr = function (args, io) {
+  const del = args[0] === '-d'; const a = args.filter(x => x !== '-d');
+  const exp = s => s.replace(/\[:upper:\]/g, 'A-Z').replace(/\[:lower:\]/g, 'a-z').replace(/\[:digit:\]/g, '0-9').replace(/\[:space:\]/g, ' \t\n').replace(/\\n/g, '\n').replace(/\\t/g, '\t')
+    .replace(/(.)-(.)/g, (m, x, y) => { let s = ''; for (let c = x.charCodeAt(0); c <= y.charCodeAt(0); c++) s += String.fromCharCode(c); return s; });
+  const s1 = exp(a[0] || ''), s2 = exp(a[1] || '');
+  let out = '';
+  for (const ch of io.stdin) { const i = s1.indexOf(ch); if (i < 0) out += ch; else if (!del) out += s2[Math.min(i, s2.length - 1)] || ''; }
+  io.out(out); return 0;
+};
+CMDS.cut = function (args, io) {
+  let d = '\t', f = null, c = null; const files = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === '-d') d = args[++i]; else if (a.startsWith('-d')) d = a.slice(2);
+    else if (a === '-f') f = args[++i]; else if (a.startsWith('-f')) f = a.slice(2);
+    else if (a === '-c') c = args[++i]; else if (a.startsWith('-c')) c = a.slice(2);
+    else if (a.startsWith('--delimiter=')) d = a.slice(12); else if (a.startsWith('--fields=')) f = a.slice(9);
+    else files.push(a);
+  }
+  if (f == null && c == null) { io.err('cut: you must specify a list of bytes, characters, or fields\n'); return 1; }
+  if (d.length !== 1) { io.err('cut: the delimiter must be a single character\n'); return 1; }
+  const sel = (list, n) => { const idx = new Set(); for (const p of list.split(',')) { const m = /^(\d*)(-?)(\d*)$/.exec(p); if (!m) continue; const a = m[1] ? +m[1] : 1, b = m[2] ? (m[3] ? +m[3] : n) : a; for (let k = a; k <= Math.min(b, n); k++) idx.add(k); } return [...idx].sort((x, y) => x - y); };
+  const ins = inputs(this, files, io, 'cut'); let out = [];
+  for (const fl of ins) for (const line of splitLines(fl.text)) {
+    if (c != null) { out.push(sel(c, line.length).map(k => line[k - 1]).join('')); continue; }
+    const parts = line.split(d); if (parts.length === 1) { out.push(line); continue; }
+    out.push(sel(f, parts.length).map(k => parts[k - 1]).join(d));
+  }
+  io.out(joinLines(out)); return ins.bad ? 1 : 0;
+};
+function breToRe(p, ext, fixed, icase, word) {
+  let src;
+  if (fixed) src = p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  else if (ext) src = p;
+  else { // BRE -> JS
+    src = ''; for (let i = 0; i < p.length; i++) { const c = p[i];
+      if (c === '\\' && i + 1 < p.length) { const n = p[++i]; src += '+?|(){}'.includes(n) ? n : '\\' + n; }
+      else if ('+?|(){}'.includes(c)) src += '\\' + c; else src += c; }
+  }
+  if (word) src = '\\b(?:' + src + ')\\b';
+  try { return new RegExp(src, icase ? 'gi' : 'g'); } catch (e) { return new RegExp(p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), icase ? 'gi' : 'g'); }
+}
+CMDS.grep = CMDS.egrep = function (args, io, name) {
+  const o = opts(args, 'rRilLvnchHoEFwsqx', 'grep', io, 'e'); if (o.bad) return 2;
+  const F = o.flags; let pos = o.pos.slice();
+  let pat = o.vals.e != null ? o.vals.e : pos.shift();
+  if (pat == null) { io.err("Usage: grep [OPTION]... PATTERNS [FILE]...\n"); return 2; }
+  const rec = F.has('r') || F.has('R');
+  if (rec && !pos.length) pos = ['.'];
+  const re = breToRe(pat, F.has('E') || name === 'egrep', F.has('F'), F.has('i'), F.has('w'));
+  const targets = []; let st = 1, err = false;
+  const walk = (label, n) => {
+    if (n.type === 'file') { targets.push({ name: label, node: n }); return; }
+    if (!can(n, 'r') || !can(n, 'x')) { if (!F.has('s')) io.err('grep: ' + label + ': Permission denied\n'); err = true; return; }
+    for (const [k, c] of [...n.children.entries()].sort((a, b) => cmpC(a[0], b[0]))) walk(label.replace(/\/$/, '') + '/' + k, c);
+  };
+  if (!pos.length) targets.push({ name: '(standard input)', text: io.stdin });
+  for (const p of pos) {
+    const r = this.fs.resolve(p, this.cwd);
+    if (r.err || !r.node) { if (!F.has('s')) io.err('grep: ' + p + ': ' + (r.err || 'No such file or directory') + '\n'); err = true; continue; }
+    if (r.node.type === 'dir') { if (rec) walk(p, r.node); else { io.err('grep: ' + p + ': Is a directory\n'); } continue; }
+    targets.push({ name: p, node: r.node });
+  }
+  const showName = F.has('H') || (!F.has('h') && (targets.length > 1 || rec));
+  for (const t of targets) {
+    let text = t.text;
+    if (t.node) { if (!can(t.node, 'r')) { if (!F.has('s')) io.err('grep: ' + t.name + ': Permission denied\n'); err = true; continue; } text = t.node.content; }
+    let cnt = 0; const lines = splitLines(text);
+    lines.forEach((line, i) => {
+      re.lastIndex = 0;
+      let m = F.has('x') ? (() => { const all = line.match(re); return all && all.some(x => x === line); })() : re.test(line);
+      if (F.has('v')) m = !m;
+      if (!m) return;
+      cnt++;
+      if (F.has('q') || F.has('l') || F.has('L') || F.has('c')) return;
+      const pre = (showName ? t.name + ':' : '') + (F.has('n') ? (i + 1) + ':' : '');
+      if (F.has('o') && !F.has('v')) { re.lastIndex = 0; let mm; while ((mm = re.exec(line))) { if (!mm[0]) { re.lastIndex++; continue; } io.out(pre + mm[0] + '\n'); } }
+      else io.out(pre + line + '\n');
+    });
+    if (cnt) st = 0;
+    if (F.has('l') && cnt) io.out(t.name + '\n');
+    if (F.has('L') && !cnt) io.out(t.name + '\n');
+    if (F.has('c')) io.out((showName ? t.name + ':' : '') + cnt + '\n');
+  }
+  if (F.has('q')) return st;
+  return err && st ? 2 : st;
+};
+CMDS.find = function (args, io) {
+  const starts = []; let i = 0;
+  while (i < args.length && !args[i].startsWith('-') && args[i] !== '!' && args[i] !== '(') starts.push(args[i++]);
+  if (!starts.length) starts.push('.');
+  const preds = []; let maxd = Infinity, mind = 0; let neg = false; let hasAction = false;
+  while (i < args.length) {
+    const a = args[i++];
+    if (a === '!' || a === '-not') { neg = true; continue; }
+    let p = null;
+    if (a === '-name' || a === '-iname') { const re = globToRe(args[i++].replace(/\\/g, '\\\\')); const ic = a === '-iname'; const rx = ic ? new RegExp(re.source, 'i') : re; p = (n, nm) => rx.test(nm); }
+    else if (a === '-path') { const re = new RegExp(globToRe(args[i++]).source.replace(/\[\^\/\]\*/g, '.*')); p = (n, nm, path) => re.test(path); }
+    else if (a === '-type') { const t = args[i++]; p = n => (t === 'd') === (n.type === 'dir'); }
+    else if (a === '-readable') p = n => can(n, 'r');
+    else if (a === '-writable') p = n => can(n, 'w');
+    else if (a === '-executable') p = n => can(n, 'x');
+    else if (a === '-empty') p = n => n.type === 'dir' ? n.children.size === 0 : n.content === '';
+    else if (a === '-perm') {
+      const v = args[i++]; const m = /^([-/]?)([0-7]+)$/.exec(v);
+      if (!m) { const pm = parseMode(v.replace(/^[-/]/, ''), 0, false); p = n => (n.mode & pm) === pm; }
+      else { const want = parseInt(m[2], 8); p = n => m[1] === '-' ? (n.mode & want) === want : m[1] === '/' ? (want === 0 || (n.mode & want) !== 0) : (n.mode & 0o777) === want; }
+    }
+    else if (a === '-maxdepth') { maxd = +args[i++]; continue; }
+    else if (a === '-mindepth') { mind = +args[i++]; continue; }
+    else if (a === '-print') { continue; }
+    else if (a === '-size') { const v = args[i++]; const m = /^([+-]?)(\d+)([ck]?)$/.exec(v) || []; const k = m[3] === 'k' ? 1024 : m[3] === 'c' ? 1 : 512; const num = +m[2];
+      p = n => { const s = Math.ceil(nodeSize(n) / k); return m[1] === '+' ? s > num : m[1] === '-' ? s < num : s === num; }; }
+    else if (a === '-exec') {
+      const cmd = []; while (i < args.length && args[i] !== ';' && args[i] !== '+') cmd.push(args[i++]); i++;
+      hasAction = true; const shell = this;
+      p = (n, nm, path) => { const argv = cmd.map(x => x.split('{}').join(path)); const sub = { stdin: '', out: io.out, err: io.err }; return shell.exec(argv, sub) === 0; };
+    }
+    else if (a === '-delete') { hasAction = true; const shell = this; p = (n, nm, path) => shell.exec(['rm', n.type === 'dir' ? '-d' : '-f', path], io) === 0; }
+    else if (a === '-o' || a === '-or' || a === '-a' || a === '-and' || a === '(' || a === ')') { continue; }
+    else { io.err("find: unknown predicate `" + a + "'\n"); return 1; }
+    const nn = neg; neg = false; preds.push(nn ? (...x) => !p(...x) : p);
+  }
+  let st = 0;
+  const visit = (path, n, name, depth) => {
+    if (depth >= mind && depth <= maxd) {
+      let ok = true; for (const p of preds) if (!p(n, name, path)) { ok = false; break; }
+      if (ok && !hasAction) io.out(path + '\n');
+    }
+    if (n.type === 'dir' && depth < maxd) {
+      if (!can(n, 'r') || !can(n, 'x')) { io.err("find: '" + path + "': Permission denied\n"); st = 1; return; }
+      for (const [k, c] of [...n.children.entries()].sort((a, b) => cmpC(a[0], b[0]))) visit((path === '/' ? '' : path.replace(/\/$/, '')) + '/' + k, c, k, depth + 1);
+    }
+  };
+  for (const s of starts) {
+    const r = this.fs.resolve(s, this.cwd);
+    if (r.err || !r.node) { io.err("find: '" + s + "': " + (r.err || 'No such file or directory') + '\n'); st = 1; continue; }
+    visit(s, r.node, s.split('/').filter(Boolean).pop() || s, 0);
+  }
+  return st;
+};
+CMDS.sed = function (args, io) {
+  let inplace = false, quiet = false; const scripts = []; const files = [];
+  for (let i = 0; i < args.length; i++) { const a = args[i]; if (a === '-i' || a.startsWith('-i')) inplace = true; else if (a === '-n') quiet = true; else if (a === '-e') scripts.push(args[++i]); else if (!scripts.length && !a.startsWith('-')) scripts.push(a); else files.push(a); }
+  const cmds = [];
+  for (const s of scripts) for (const part of s.split(/;(?![^/]*\/[^/]*\/)/)) {
+    const m = /^\s*(\d+|\$)?\s*s(.)(.*?)\2(.*?)\2([gip0-9]*)\s*$/.exec(part);
+    const d = /^\s*(\d+|\$|\/.*\/)\s*d\s*$/.exec(part);
+    const ap = /^\s*(\$|\d+)\s*a\\?\s?(.*)$/.exec(part);
+    if (m) cmds.push({ t: 's', addr: m[1], re: breToRe(m[3], false, false, m[5].includes('i')), g: m[5].includes('g'), rep: m[4].replace(/\\(\d)/g, '$$$1').replace(/&/g, '$$&'), p: m[5].includes('p') });
+    else if (d) cmds.push({ t: 'd', addr: d[1] });
+    else if (ap) cmds.push({ t: 'a', addr: ap[1], text: ap[2] });
+    else { io.err("sed: -e expression #1: unsupported command (this simulator supports s///, Nd, Na)\n"); return 1; }
+  }
+  const proc = (text) => {
+    const l = splitLines(text); const out = [];
+    l.forEach((line, i) => {
+      const isAddr = a => !a || (a === '$' ? i === l.length - 1 : a.startsWith('/') ? new RegExp(a.slice(1, -1)).test(line) : +a === i + 1);
+      let del = false, extra = [];
+      for (const c of cmds) {
+        if (!isAddr(c.addr)) continue;
+        if (c.t === 's') { c.re.lastIndex = 0; const before = line; line = c.g ? line.replace(c.re, c.rep) : line.replace(new RegExp(c.re.source, c.re.flags.replace('g', '')), c.rep); if (c.p && before !== line) extra.push(line); }
+        else if (c.t === 'd') del = true; else if (c.t === 'a') extra.push(c.text);
+      }
+      if (!del && !quiet) out.push(line);
+      out.push(...extra);
+    });
+    return joinLines(out);
+  };
+  if (!files.length) { io.out(proc(io.stdin)); return 0; }
+  let st = 0;
+  for (const f of files) {
+    const r = this.fs.resolve(f, this.cwd);
+    if (r.err || !r.node) { io.err("sed: can't read " + f + ': ' + (r.err || 'No such file or directory') + '\n'); st = 2; continue; }
+    if (!can(r.node, 'r')) { io.err("sed: couldn't open file " + f + ': Permission denied\n'); st = 4; continue; }
+    const res = proc(r.node.content);
+    if (inplace) { if (!can(r.parent, 'w')) { io.err('sed: couldn\'t open temporary file: Permission denied\n'); st = 4; continue; } r.node.content = res; }
+    else io.out(res);
+  }
+  return st;
+};
+CMDS.basename = (a, io) => { let b = (a[0] || '').replace(/\/+$/, '').split('/').pop(); if (a[1] && b.endsWith(a[1])) b = b.slice(0, -a[1].length); io.out(b + '\n'); return 0; };
+CMDS.dirname = (a, io) => { const p = (a[0] || '').replace(/\/+$/, ''); const i = p.lastIndexOf('/'); io.out((i < 0 ? '.' : i === 0 ? '/' : p.slice(0, i)) + '\n'); return 0; };
+CMDS.which = function (args, io) { let st = 0; for (const a of args) { if (CMDS[a]) { io.out('/usr/bin/' + a + '\n'); continue; } let f = false; for (const d of this.vars.PATH.split(':')) { if (this.fs.get(d + '/' + a, '/')) { io.out(d + '/' + a + '\n'); f = true; break; } } if (!f) st = 1; } return st; };
+CMDS.type = function (args, io) { for (const a of args) io.out(a + (CMDS[a] ? ' is /usr/bin/' + a : ' not found') + '\n'); return 0; };
+CMDS.file = function (args, io) { for (const a of args) { const r = this.fs.resolve(a, this.cwd); io.out(a + ': ' + (!r.node ? 'cannot open' : r.node.type === 'dir' ? 'directory' : r.node.content === '' ? 'empty' : r.node.content.startsWith('#!') ? 'Bourne-Again shell script, ASCII text executable' : 'ASCII text') + '\n'); } return 0; };
+CMDS.bash = CMDS.sh = function (args, io) {
+  if (args[0] === '-c') return this.runScript(args[1] || '', args.slice(2), io);
+  if (!args.length) { io.err('bash: interactive sub-shells are not supported here\n'); return 1; }
+  const c = this.readFile(args[0], io, 'bash'); if (c == null) return 127;
+  return this.runScript(c, args.slice(1), io);
+};
+CMDS.source = CMDS['.'] = function (args, io) { const c = this.readFile(args[0] || '', io, 'source'); if (c == null) return 1; return this.run(c.replace(/^#!.*\n/, '')); };
+CMDS.nano = CMDS.vim = CMDS.vi = CMDS.code = CMDS.emacs = function (args, io, name) { io.err(name + ": interactive editors aren't available in the simulator. Write files with echo/printf or a heredoc, e.g.\n  cat > file.txt << 'EOF'\n  line 1\n  EOF\n"); return 1; };
+CMDS.python3 = CMDS.python = function (args, io, name) { io.err(name + ': not available in this simulator (S&AI exam tasks here are Bash + Git)\n'); return 127; };
+CMDS.sudo = function (args, io) { io.err('student is not in the sudoers file.  This incident will be reported.\n'); return 1; };
+CMDS.chown = function (args, io) { io.err("chown: changing ownership: Operation not permitted (everything here is already owned by student)\n"); return 1; };
+CMDS.ln = function (args, io) { io.err('ln: links are not supported in this simulator\n'); return 1; };
+CMDS.man = function (args, io) { io.out('No manual pages in the simulator. Try `help` for the command list.\n'); return 0; };
+CMDS.help = function (args, io) {
+  io.out('Supported commands:\n' + Object.keys(CMDS).filter(k => !['egrep', ':', '.', 'vi', 'emacs', 'code'].includes(k)).sort().join('  ') + '\n\nAlso supported: pipes |, ; && ||, redirects > >> < 2> 2>&1 &>, heredocs <<EOF, globs * ? [..], braces {a,b}, quotes, $VAR, $(cmd), ./script and PATH lookup.\n');
+  return 0;
+};
+
+/* ---------------- git ---------------- */
+function walkFiles(n, base, out) {
+  for (const [k, c] of n.children) {
+    if (k === '.git' && base === '') continue;
+    const p = base ? base + '/' + k : k;
+    if (c.type === 'dir') walkFiles(c, p, out); else out.set(p, c.content);
+  }
+  return out;
+}
+function findRepo(sh) {
+  const ps = sh.cwd.split('/').filter(Boolean);
+  for (let k = ps.length; k >= 0; k--) {
+    const dirPath = '/' + ps.slice(0, k).join('/');
+    const d = sh.fs.get(dirPath, '/');
+    const g = d && d.children && d.children.get('.git');
+    if (g && g.git) return { dirPath, dir: d, repo: g.git, rel: ps.slice(k).join('/') };
+  }
+  return null;
+}
+function newHash() { hashSeed += 7; return hex(hashSeed * 2654435761); }
+function headTree(repo) { return repo.head ? new Map(repo.commits[repo.head].tree) : new Map(); }
+function isAncestor(commits, a, b) { // is a ancestor-or-equal of b
+  if (!a) return true; const stack = [b]; const seen = new Set();
+  while (stack.length) { const h = stack.pop(); if (!h || seen.has(h)) continue; if (h === a) return true; seen.add(h); const c = commits[h]; if (c) stack.push(...c.parents); }
+  return false;
+}
+function setWorktree(sh, root, oldTree, newTree) {
+  for (const [p] of oldTree) if (!newTree.has(p)) { const ps = p.split('/'); const nm = ps.pop(); const d = sh.fs.get(root + '/' + ps.join('/'), '/'); if (d && d.children) d.children.delete(nm); }
+  for (const [p, c] of newTree) {
+    const ps = p.split('/'); const nm = ps.pop(); let d = sh.fs.get(root, '/');
+    for (const x of ps) { let n = d.children.get(x); if (!n) { n = new Node('dir', 0o755); d.children.set(x, n); } d = n; }
+    const ex = d.children.get(nm); if (ex && ex.type === 'file') ex.content = c; else { const f = new Node('file', 0o644); f.content = c; d.children.set(nm, f); }
+  }
+}
+function lineCount(s) { return s ? splitLines(s).length : 0; }
+function diffStat(oldT, newT) {
+  let files = 0, ins = 0, del = 0; const created = [], deleted = [];
+  const keys = new Set([...oldT.keys(), ...newT.keys()]);
+  for (const k of keys) {
+    const a = oldT.get(k), b = newT.get(k);
+    if (a === b) continue; files++;
+    if (a == null) { created.push(k); ins += lineCount(b); }
+    else if (b == null) { deleted.push(k); del += lineCount(a); }
+    else { const al = splitLines(a), bl = splitLines(b); let pre = 0; while (pre < al.length && pre < bl.length && al[pre] === bl[pre]) pre++; ins += bl.length - pre; del += al.length - pre; }
+  }
+  let s = ' ' + files + ' file' + (files === 1 ? '' : 's') + ' changed';
+  if (ins || !del) s += ', ' + ins + ' insertion' + (ins === 1 ? '' : 's') + '(+)';
+  if (del) s += ', ' + del + ' deletion' + (del === 1 ? '' : 's') + '(-)';
+  s += '\n' + created.sort().map(f => ' create mode 100644 ' + f + '\n').join('') + deleted.sort().map(f => ' delete mode 100644 ' + f + '\n').join('');
+  return s;
+}
+function urlName(url) { return url.replace(/\/+$/, '').split(/[/:]/).pop().replace(/\.git$/, ''); }
+
+CMDS.git = function (args, io) {
+  const sub = args[0]; const a = args.slice(1);
+  let ctx = findRepo(this);
+  const need = () => { if (!ctx) { io.err('fatal: not a git repository (or any of the parent directories): .git\n'); return false; } return true; };
+  const relOf = (p) => { const absP = FS.abs(p, this.cwd); if (absP === ctx.dirPath) return ''; if (!absP.startsWith(ctx.dirPath === '/' ? '/' : ctx.dirPath + '/')) return null; return absP.slice(ctx.dirPath.length + (ctx.dirPath === '/' ? 0 : 1)); };
+  const shRel = (p) => { const cur = ctx.rel; if (!cur) return p; if (p.startsWith(cur + '/')) return p.slice(cur.length + 1); const up = cur.split('/').map(() => '..').join('/'); return up + '/' + p; };
+  switch (sub) {
+    case undefined: case 'help': case '--help':
+      io.out('usage: git <command> [<args>]\n\nSupported here: init, clone, status, add, commit, log, diff, restore, reset, rm, pull, push, fetch, remote, branch, config, show\n'); return 0;
+    case '--version': case 'version': io.out('git version 2.47.1\n'); return 0;
+    case 'config': return 0;
+    case 'init': {
+      const target = a.filter(x => !x.startsWith('-'))[0] || '.';
+      if (target !== '.') CMDS.mkdir.call(this, ['-p', target], io);
+      const r = this.fs.resolve(target, this.cwd);
+      if (!r.node || r.node.type !== 'dir') { io.err('fatal: cannot mkdir ' + target + '\n'); return 128; }
+      if (!can(r.node, 'w')) { io.err("fatal: cannot mkdir '" + target + "/.git': Permission denied\n"); return 128; }
+      const ex = r.node.children.get('.git');
+      if (ex && ex.git) { io.out('Reinitialized existing Git repository in ' + r.abs + '/.git/\n'); return 0; }
+      const g = new Node('dir', 0o755); g.git = { commits: {}, head: null, index: new Map(), remotes: {}, remoteRef: null };
+      for (const f of ['HEAD', 'config', 'description']) { const n = new Node('file', 0o644); n.content = f === 'HEAD' ? 'ref: refs/heads/main\n' : ''; g.children.set(f, n); }
+      for (const d of ['objects', 'refs', 'hooks', 'info']) g.children.set(d, new Node('dir', 0o755));
+      r.node.children.set('.git', g);
+      io.out('Initialized empty Git repository in ' + (r.abs === '/' ? '' : r.abs) + '/.git/\n'); return 0;
+    }
+    case 'clone': {
+      const pos = a.filter(x => !x.startsWith('-'));
+      const url = pos[0]; if (!url) { io.err('fatal: You must specify a repository to clone.\n'); return 129; }
+      const remote = this.fs.remotes[url] || this.fs.remotes[url.replace(/\.git$/, '')] || this.fs.remotes[url + '.git'];
+      const dirName = pos[1] || urlName(url);
+      const ex = this.fs.resolve(dirName, this.cwd);
+      if (ex.node && (ex.node.type !== 'dir' || ex.node.children.size)) { io.err("fatal: destination path '" + dirName + "' already exists and is not an empty directory.\n"); return 128; }
+      io.err("Cloning into '" + dirName + "'...\n");
+      if (!remote) { io.err("remote: Repository not found.\nfatal: repository '" + url + "' not found\n"); return 128; }
+      if (ex.err || (!ex.node && !can(ex.parent, 'w'))) { io.err("fatal: could not create work tree dir '" + dirName + "': Permission denied\n"); return 128; }
+      const d = ex.node || new Node('dir', 0o755); if (!ex.node) ex.parent.children.set(ex.name, d);
+      const g = new Node('dir', 0o755);
+      g.git = { commits: Object.assign({}, remote.commits), head: remote.head, index: new Map(remote.head ? remote.commits[remote.head].tree : []), remotes: { origin: url }, remoteRef: remote.head };
+      g.children.set('HEAD', Object.assign(new Node('file', 0o644), { content: 'ref: refs/heads/main\n' }));
+      d.children.set('.git', g);
+      setWorktree(this, ex.abs, new Map(), headTree(g.git));
+      if (!remote.head) io.err('warning: You appear to have cloned an empty repository.\n');
+      else { const n = Object.keys(remote.commits).length; io.err('remote: Enumerating objects: ' + (n * 3) + ', done.\nReceiving objects: 100% (' + (n * 3) + '/' + (n * 3) + '), done.\n'); }
+      if (remote.onClone && !remote.cloned) { remote.cloned = true; remote.onClone(remote); }
+      return 0;
+    }
+  }
+  if (!need()) return 128;
+  const repo = ctx.repo; const root = ctx.dirPath;
+  const work = () => walkFiles(ctx.dir, '', new Map());
+  switch (sub) {
+    case 'status': {
+      const H = headTree(repo), I = repo.index, W = work();
+      const short = a.includes('-s') || a.includes('--short');
+      const staged = [], unstaged = [], untracked = [];
+      for (const k of new Set([...H.keys(), ...I.keys()])) { const h = H.get(k), i = I.get(k); if (h === i) continue; staged.push([h == null ? 'new file' : i == null ? 'deleted' : 'modified', k]); }
+      for (const k of I.keys()) { const w = W.get(k); if (w == null) unstaged.push(['deleted', k]); else if (w !== I.get(k)) unstaged.push(['modified', k]); }
+      const trackedDirs = new Set(); for (const k of I.keys()) { const ps = k.split('/'); for (let j = 1; j < ps.length; j++) trackedDirs.add(ps.slice(0, j).join('/')); }
+      const ut = new Set();
+      for (const k of W.keys()) if (!I.has(k)) { const ps = k.split('/'); let show = k; for (let j = 1; j < ps.length; j++) { const d = ps.slice(0, j).join('/'); if (!trackedDirs.has(d)) { show = d + '/'; break; } } ut.add(show); }
+      untracked.push(...[...ut].sort());
+      staged.sort((x, y) => cmpC(x[1], y[1])); unstaged.sort((x, y) => cmpC(x[1], y[1]));
+      if (short) {
+        const m = new Map(); for (const [t, k] of staged) m.set(k, [t[0].toUpperCase().replace('N', 'A'), ' ']);
+        for (const [t, k] of unstaged) { const e = m.get(k) || [' ', ' ']; e[1] = t[0].toUpperCase(); m.set(k, e); }
+        for (const [k, v] of [...m].sort((x, y) => cmpC(x[0], y[0]))) io.out(v.join('') + ' ' + shRel(k) + '\n');
+        for (const u of untracked) io.out('?? ' + shRel(u) + '\n'); return 0;
+      }
+      let o = 'On branch main\n';
+      if (repo.remotes.origin && repo.remoteRef !== undefined) {
+        if (repo.remoteRef === repo.head) o += "Your branch is up to date with 'origin/main'.\n";
+        else if (isAncestor(repo.commits, repo.remoteRef, repo.head)) { let n = 0, h = repo.head; while (h && h !== repo.remoteRef) { n++; h = repo.commits[h].parents[0]; } o += "Your branch is ahead of 'origin/main' by " + n + ' commit' + (n > 1 ? 's' : '') + '.\n  (use "git push" to publish your local commits)\n'; }
+      }
+      if (!repo.head) o += '\nNo commits yet\n';
+      o += '\n';
+      if (staged.length) o += 'Changes to be committed:\n  (use "git restore --staged <file>..." to unstage)\n' + staged.map(([t, k]) => '\t' + (t + ':').padEnd(12) + shRel(k) + '\n').join('') + '\n';
+      if (unstaged.length) o += 'Changes not staged for commit:\n  (use "git add <file>..." to update what will be committed)\n  (use "git restore <file>..." to discard changes in working directory)\n' + unstaged.map(([t, k]) => '\t' + (t + ':').padEnd(12) + shRel(k) + '\n').join('') + '\n';
+      if (untracked.length) o += 'Untracked files:\n  (use "git add <file>..." to include in what will be committed)\n' + untracked.map(k => '\t' + shRel(k) + '\n').join('') + '\n';
+      if (!staged.length) o += unstaged.length || untracked.length ? (unstaged.length ? 'no changes added to commit (use "git add" and/or "git commit -a")\n' : 'nothing added to commit but untracked files present (use "git add" to track)\n') : 'nothing to commit, working tree clean\n';
+      else o = o.replace(/\n$/, '');
+      io.out(o.replace(/\n\n$/, '\n')); return 0;
+    }
+    case 'add': {
+      const all = a.includes('-A') || a.includes('--all');
+      let paths = a.filter(x => !x.startsWith('-'));
+      if (all && !paths.length) paths = [root];
+      if (!paths.length) { io.err('Nothing specified, nothing added.\nhint: Maybe you wanted to say \'git add .\'?\n'); return 0; }
+      const W = work();
+      for (const p of paths) {
+        let rel = relOf(p);
+        if (rel === null) { io.err("fatal: " + p + ": '" + p + "' is outside repository at '" + root + "'\n"); return 128; }
+        if (rel === '.git' || rel.startsWith('.git/')) continue;
+        const isPat = /[*?[]/.test(p);
+        const match = (k) => isPat ? globToRe(rel.replace(/\\/g, '\\\\')).test(k) || new RegExp(globToRe(rel).source.replace(/\[\^\/\]\*/g, '.*')).test(k) : (rel === '' || k === rel || k.startsWith(rel + '/'));
+        let hit = false;
+        for (const [k, c] of W) if (match(k)) { repo.index.set(k, c); hit = true; }
+        for (const k of [...repo.index.keys()]) if (match(k) && !W.has(k)) { repo.index.delete(k); hit = true; }
+        if (!hit) {
+          const r = this.fs.resolve(p, this.cwd);
+          if (!(r.node && r.node.type === 'dir')) { io.err("fatal: pathspec '" + p + "' did not match any files\n"); return 128; }
+        }
+      }
+      return 0;
+    }
+    case 'rm': {
+      const cached = a.includes('--cached'); const rec = a.includes('-r');
+      for (const p of a.filter(x => !x.startsWith('-'))) {
+        const rel = relOf(p); let hit = false;
+        for (const k of [...repo.index.keys()]) if (k === rel || (rec && k.startsWith(rel + '/'))) { repo.index.delete(k); hit = true; io.out("rm '" + k + "'\n"); if (!cached) { const r = this.fs.resolve(root + '/' + k, '/'); if (r.node) r.parent.children.delete(r.name); } }
+        if (!hit) { io.err("fatal: pathspec '" + p + "' did not match any files\n"); return 128; }
+      }
+      return 0;
+    }
+    case 'restore': case 'reset': case 'checkout': {
+      if (sub === 'checkout' && a[0] !== '--') { const b = a.filter(x => !x.startsWith('-'))[0]; if (b === 'main' || b === undefined) { io.err("Already on 'main'\n"); return 0; } io.err('error: branches other than main are not part of the S&AI simulator\n'); return 1; }
+      const staged = sub === 'reset' || a.includes('--staged') || a.includes('-S');
+      if (sub === 'reset' && (a.includes('--hard') || a.includes('--soft'))) {
+        const target = a.find(x => !x.startsWith('-')); let h = repo.head;
+        const m = /^HEAD~(\d+)$/.exec(target || 'HEAD'); if (m) for (let k = 0; k < +m[1]; k++) h = repo.commits[h] && repo.commits[h].parents[0];
+        if (!h && target) { io.err('fatal: ambiguous argument\n'); return 128; }
+        const old = repo.index; repo.head = h; repo.index = headTree(repo);
+        if (a.includes('--hard')) { setWorktree(this, root, work(), repo.index); io.out('HEAD is now at ' + (h || '').slice(0, 7) + ' ' + (h ? repo.commits[h].msg.split('\n')[0] : '') + '\n'); }
+        else repo.index = old;
+        return 0;
+      }
+      const paths = a.filter(x => !x.startsWith('-') && x !== 'HEAD');
+      const H = headTree(repo);
+      for (const p of paths) {
+        const rel = relOf(p);
+        const keys = new Set([...repo.index.keys(), ...H.keys()].filter(k => k === rel || k.startsWith(rel + '/') || rel === ''));
+        if (!keys.size) { io.err("error: pathspec '" + p + "' did not match any file(s) known to git\n"); return 1; }
+        for (const k of keys) {
+          if (staged) { if (H.has(k)) repo.index.set(k, H.get(k)); else repo.index.delete(k); }
+          else if (repo.index.has(k)) setWorktree(this, root, new Map(), new Map([[k, repo.index.get(k)]]));
+        }
+      }
+      if (sub === 'reset' && paths.length) io.out('Unstaged changes after reset:\n');
+      return 0;
+    }
+    case 'commit': {
+      const msgs = []; let amendAll = false;
+      for (let k = 0; k < a.length; k++) {
+        if (a[k] === '-m' || a[k] === '--message') msgs.push(a[++k]);
+        else if (a[k].startsWith('--message=')) msgs.push(a[k].slice(10));
+        else if (/^-[a]*m$/.test(a[k])) { if (a[k].includes('a')) amendAll = true; msgs.push(a[++k]); }
+        else if (/^-[a]+$/.test(a[k])) amendAll = true;
+      }
+      if (amendAll) { const W = work(); for (const k of [...repo.index.keys()]) { if (W.has(k)) repo.index.set(k, W.get(k)); else repo.index.delete(k); } }
+      if (!msgs.length || msgs[0] == null) { io.err('error: no commit message given. Use -m "message" (editors are not available in the simulator)\n'); return 1; }
+      const H = headTree(repo);
+      const same = H.size === repo.index.size && [...H].every(([k, v]) => repo.index.get(k) === v);
+      if (same) { CMDS.git.call(this, ['status'], { out: io.out, err: io.err }); return 1; }
+      const h = newHash(); const msg = msgs.join('\n\n');
+      repo.commits[h] = { hash: h, msg, tree: new Map(repo.index), parents: repo.head ? [repo.head] : [], time: tick(), author: 'Student <student@nst.edu>' };
+      const root1 = !repo.head; repo.head = h;
+      io.out('[main ' + (root1 ? '(root-commit) ' : '') + h.slice(0, 7) + '] ' + msg.split('\n')[0] + '\n' + diffStat(H, repo.index)); return 0;
+    }
+    case 'log': {
+      if (!repo.head) { io.err("fatal: your current branch 'main' does not have any commits yet\n"); return 128; }
+      const oneline = a.includes('--oneline'); let max = Infinity;
+      for (let k = 0; k < a.length; k++) { const m = /^-(\d+)$/.exec(a[k]) || /^-n(\d+)$/.exec(a[k]); if (m) max = +m[1]; if (a[k] === '-n') max = +a[++k]; if (a[k].startsWith('--max-count=')) max = +a[k].slice(12); }
+      let h = repo.head, n = 0, o = '';
+      while (h && n < max) {
+        const c = repo.commits[h];
+        const deco = []; if (h === repo.head) deco.push('HEAD -> main'); if (repo.remoteRef === h) deco.push('origin/main');
+        const d = deco.length ? ' (' + deco.join(', ') + ')' : '';
+        if (oneline) o += h.slice(0, 7) + d + ' ' + c.msg.split('\n')[0] + '\n';
+        else { const dt = new Date(c.time + 5.5 * 3600e3); o += (n ? '\n' : '') + 'commit ' + h + d + '\n' + (c.parents.length > 1 ? 'Merge: ' + c.parents.map(x => x.slice(0, 7)).join(' ') + '\n' : '') + 'Author: ' + c.author + '\nDate:   ' + dt.toUTCString().replace(' GMT', '') + ' +0530\n\n' + c.msg.split('\n').map(x => '    ' + x).join('\n') + '\n'; }
+        h = c.parents[0]; n++;
+      }
+      io.out(o); return 0;
+    }
+    case 'show': { if (!repo.head) { io.err('fatal: no commits\n'); return 128; } const c = repo.commits[repo.head]; io.out('commit ' + c.hash + '\nAuthor: ' + c.author + '\n\n    ' + c.msg + '\n\n' + diffStat(c.parents[0] ? repo.commits[c.parents[0]].tree : new Map(), c.tree)); return 0; }
+    case 'diff': {
+      const cached = a.includes('--cached') || a.includes('--staged');
+      const A = cached ? headTree(repo) : repo.index; const B = cached ? repo.index : work();
+      let o = '';
+      for (const k of [...new Set([...A.keys(), ...(cached ? B.keys() : [])])].sort()) {
+        const x = A.get(k), y = B.get(k); if (x === y || (!cached && y === undefined && !A.has(k))) continue;
+        o += 'diff --git a/' + k + ' b/' + k + '\n--- ' + (x == null ? '/dev/null' : 'a/' + k) + '\n+++ ' + (y == null ? '/dev/null' : 'b/' + k) + '\n';
+        o += splitLines(x || '').map(l => '-' + l + '\n').join('') + splitLines(y || '').map(l => '+' + l + '\n').join('');
+      }
+      io.out(o); return 0;
+    }
+    case 'branch': io.out(repo.head ? '* main\n' : ''); return 0;
+    case 'remote': {
+      if (a[0] === 'add') {
+        const [, nm, url] = a; if (!nm || !url) { io.err('usage: git remote add <name> <url>\n'); return 129; }
+        if (repo.remotes[nm]) { io.err('error: remote ' + nm + ' already exists.\n'); return 3; }
+        repo.remotes[nm] = url; if (!this.fs.remotes[url]) this.fs.remotes[url] = { commits: {}, head: null, created: true }; return 0;
+      }
+      if (a[0] === 'remove' || a[0] === 'rm') { delete repo.remotes[a[1]]; return 0; }
+      if (a[0] === 'set-url') { repo.remotes[a[1]] = a[2]; if (!this.fs.remotes[a[2]]) this.fs.remotes[a[2]] = { commits: {}, head: null }; return 0; }
+      for (const [k, v] of Object.entries(repo.remotes)) io.out(a.includes('-v') ? k + '\t' + v + ' (fetch)\n' + k + '\t' + v + ' (push)\n' : k + '\n');
+      return 0;
+    }
+    case 'fetch': case 'pull': {
+      const url = repo.remotes.origin;
+      if (!url) { io.err(sub === 'pull' ? 'There is no tracking information for the current branch.\n' : "fatal: 'origin' does not appear to be a git repository\n"); return 1; }
+      const remote = this.fs.remotes[url];
+      if (!remote) { io.err("fatal: repository '" + url + "' not found\n"); return 128; }
+      Object.assign(repo.commits, remote.commits);
+      const oldRef = repo.remoteRef; repo.remoteRef = remote.head;
+      if (sub === 'fetch') { if (oldRef !== remote.head) io.err('From ' + url + '\n   ' + (oldRef || '0000000').slice(0, 7) + '..' + (remote.head || '').slice(0, 7) + '  main       -> origin/main\n'); return 0; }
+      if (!remote.head || isAncestor(repo.commits, remote.head, repo.head)) { io.out('Already up to date.\n'); return 0; }
+      io.err('From ' + url + '\n * branch            main       -> FETCH_HEAD\n');
+      const H = headTree(repo), R = new Map(repo.commits[remote.head].tree), W = work();
+      // local uncommitted changes that would be overwritten
+      const touched = [...new Set([...H.keys(), ...R.keys()])].filter(k => H.get(k) !== R.get(k));
+      const dirty = touched.filter(k => (W.get(k) !== H.get(k)) || (repo.index.get(k) !== H.get(k)));
+      if (dirty.length) { io.err('error: Your local changes to the following files would be overwritten by merge:\n' + dirty.map(k => '\t' + k + '\n').join('') + 'Please commit your changes or stash them before you merge.\nAborting\n'); return 1; }
+      if (isAncestor(repo.commits, repo.head, remote.head)) {
+        io.out('Updating ' + (repo.head || '').slice(0, 7) + '..' + remote.head.slice(0, 7) + '\nFast-forward\n' + diffStat(H, R));
+        setWorktree(this, root, new Map([...H].filter(([k]) => !R.has(k))), new Map([...R].filter(([k, v]) => H.get(k) !== v)));
+        for (const k of touched) { if (R.has(k)) repo.index.set(k, R.get(k)); else repo.index.delete(k); }
+        repo.head = remote.head; return 0;
+      }
+      // diverged: three-way merge
+      let base = null; { const anc = new Set(); const st = [repo.head]; while (st.length) { const h = st.pop(); if (!h || anc.has(h)) continue; anc.add(h); st.push(...repo.commits[h].parents); } const q = [remote.head]; const seen = new Set(); while (q.length) { const h = q.shift(); if (!h || seen.has(h)) continue; seen.add(h); if (anc.has(h)) { base = h; break; } q.push(...repo.commits[h].parents); } }
+      const B = base ? repo.commits[base].tree : new Map(); const M = new Map(H); const conflicts = [];
+      for (const k of new Set([...B.keys(), ...R.keys(), ...H.keys()])) {
+        const b = B.get(k), r = R.get(k), h = H.get(k);
+        if (r === b) continue; if (h === b) { if (r == null) M.delete(k); else M.set(k, r); continue; }
+        if (h !== r) conflicts.push(k);
+      }
+      if (conflicts.length) { io.out(conflicts.map(k => 'CONFLICT (content): Merge conflict in ' + k + '\n').join('') + 'Automatic merge failed; fix conflicts and then commit the result.\n(Simulator note: avoid editing the same file a teammate changed — pull before you edit.)\n'); return 1; }
+      const h = newHash();
+      repo.commits[h] = { hash: h, msg: "Merge branch 'main' of " + url, tree: M, parents: [repo.head, remote.head], time: tick(), author: 'Student <student@nst.edu>' };
+      setWorktree(this, root, new Map([...H].filter(([k]) => !M.has(k))), new Map([...M].filter(([k, v]) => H.get(k) !== v)));
+      repo.index = new Map(M); repo.head = h;
+      io.out("Merge made by the 'ort' strategy.\n" + diffStat(H, M)); return 0;
+    }
+    case 'push': {
+      const pos = a.filter(x => !x.startsWith('-'));
+      const rn = pos[0] || 'origin'; const url = repo.remotes[rn];
+      if (!url) { io.err(Object.keys(repo.remotes).length ? "fatal: '" + rn + "' does not appear to be a git repository\n" : 'fatal: No configured push destination.\nEither specify the URL from the command-line or configure a remote repository using\n\n    git remote add <name> <url>\n\nand then push using the remote name\n\n    git push <name>\n'); return 128; }
+      const remote = this.fs.remotes[url];
+      if (!remote) { io.err("remote: Repository not found.\nfatal: repository '" + url + "' not found\n"); return 128; }
+      if (!repo.head) { io.err('error: src refspec main does not match any\nerror: failed to push some refs to \'' + url + "'\n"); return 1; }
+      if (remote.head === repo.head) { io.err('Everything up-to-date\n'); return 0; }
+      if (remote.head && !isAncestor(repo.commits, remote.head, repo.head)) { io.err('To ' + url + "\n ! [rejected]        main -> main (fetch first)\nerror: failed to push some refs to '" + url + "'\nhint: Updates were rejected because the remote contains work that you do not\nhint: have locally. This is usually caused by another repository pushing to\nhint: the same ref. Integrate the remote changes (e.g.\nhint: 'git pull') before pushing again.\n"); return 1; }
+      const old = remote.head;
+      Object.assign(remote.commits, repo.commits); remote.head = repo.head; repo.remoteRef = repo.head;
+      io.err('Enumerating objects: 5, done.\nWriting objects: 100% (3/3), done.\nTo ' + url + '\n   ' + (old ? old.slice(0, 7) + '..' + repo.head.slice(0, 7) + '  main -> main' : ' * [new branch]      main -> main') + '\n' + (a.includes('-u') || a.includes('--set-upstream') ? "branch 'main' set up to track 'origin/main'.\n" : ''));
+      return 0;
+    }
+    default: io.err("git: '" + sub + "' is not a git command (or not supported by the simulator). See 'git help'.\n"); return 1;
+  }
+};
+
+/* ---------------- helpers for questions & grading ---------------- */
+function makeCommit(store, files, msg, parent, author) {
+  const h = newHash(); store.commits[h] = { hash: h, msg, tree: new Map(Object.entries(files)), parents: parent ? [parent] : [], time: tick(), author: author || 'Teammate <dev@team.io>' };
+  store.head = h; return h;
+}
+function makeLocalRepo(fs, dir, commitsSpec, opts) {
+  // commitsSpec: [{msg, files:{path:content}}] cumulative trees
+  const d = fs.mkdirs(dir); const g = new Node('dir', 0o755);
+  const repo = { commits: {}, head: null, index: new Map(), remotes: {}, remoteRef: null };
+  let tree = {};
+  for (const c of commitsSpec) { tree = Object.assign({}, tree, c.files); for (const k of c.del || []) delete tree[k]; makeCommit(repo, tree, c.msg, repo.head, c.author); }
+  repo.index = new Map(Object.entries(tree));
+  for (const [p, c] of Object.entries(tree)) fs.put(dir + '/' + p, c);
+  g.git = repo; g.children.set('HEAD', Object.assign(new Node('file', 0o644), { content: 'ref: refs/heads/main\n' })); d.children.set('.git', g);
+  return repo;
+}
+function makeRemote(fs, url, commitsSpec) {
+  const r = { commits: {}, head: null }; let tree = {};
+  for (const c of commitsSpec) { tree = Object.assign({}, tree, c.files); for (const k of c.del || []) delete tree[k]; makeCommit(r, tree, c.msg, r.head, c.author); }
+  fs.remotes[url] = r; return r;
+}
+function addRemoteCommit(remote, files, msg, author) {
+  const tree = Object.assign({}, Object.fromEntries(remote.head ? remote.commits[remote.head].tree : []), files);
+  return makeCommit(remote, tree, msg, remote.head, author);
+}
+
+function inspector(fs, initial, script, output) {
+  const H = {
+    fs, script, output,
+    node: p => fs.get(p, HOME),
+    exists: p => !!fs.get(p, HOME),
+    isDir: p => { const n = fs.get(p, HOME); return !!n && n.type === 'dir'; },
+    isFile: p => { const n = fs.get(p, HOME); return !!n && n.type === 'file'; },
+    mode: p => { const n = fs.get(p, HOME); return n ? n.mode : -1; },
+    read: p => { const n = fs.get(p, HOME); return n && n.type === 'file' ? n.content : null; },
+    ls: p => { const n = fs.get(p, HOME); return n && n.type === 'dir' ? [...n.children.keys()].sort(cmpC) : null; },
+    orig: p => { const n = initial.get(p, HOME); return n && n.type === 'file' ? n.content : null; },
+    origMode: p => { const n = initial.get(p, HOME); return n ? n.mode : -1; },
+    same: p => { const a = fs.get(p, HOME), b = initial.get(p, HOME); return !!a && !!b && a.type === b.type && a.mode === b.mode && (a.type === 'dir' || a.content === b.content); },
+    repo: p => { const n = fs.get(p + '/.git', HOME); return n && n.git; },
+    remote: u => fs.remotes[u],
+    lines: s => s == null ? null : splitLines(s),
+    eqText: (a, b) => a != null && a.replace(/\n+$/, '') === b.replace(/\n+$/, ''),
+    tree: (r, h) => r && (h || r.head) ? r.commits[h || r.head].tree : new Map(),
+    chain: (r) => { const out = []; let h = r && r.head; while (h) { out.push(r.commits[h]); h = r.commits[h].parents[0]; } return out; },
+    usedCmd: re => re.test(script.replace(/#.*$/gm, '')),
+    walk: p => { const n = fs.get(p, HOME); const out = []; const w = (x, pre) => { for (const [k, c] of x.children) { out.push(pre + k); if (c.type === 'dir') w(c, pre + k + '/'); } }; if (n && n.type === 'dir') w(n, ''); return out.sort(cmpC); }
+  };
+  return H;
+}
+
+function runQuestion(q, script) {
+  hashSeed = 4242; clock = Date.UTC(2026, 11, 7, 4, 30, 0);
+  const fs = new FS(); q.setup(fs);
+  const initial = fs.clone();
+  const sh = new Shell(fs, { cwd: HOME + (q.cwd ? '/' + q.cwd : '') });
+  sh.run(script);
+  const out = sh.out;
+  const outText = out.filter(x => x.t === 'out').map(x => x.s).join('');
+  const H = inspector(fs, initial, script, outText);
+  const results = q.checks.map(([desc, fn]) => { let pass = false, err = null; try { pass = !!fn(H); } catch (e) { err = e.message; } return { desc, pass, err }; });
+  return { fs, out, results, cwd: sh.cwd };
+}
+
+G.SAI = { FS, Shell, Node, HOME, can, modeStr, cmpC, runQuestion, inspector, makeLocalRepo, makeRemote, addRemoteCommit, makeCommit, parseMode, lex, parse,
+  reset() { hashSeed = 4242; clock = Date.UTC(2026, 11, 7, 4, 30, 0); } };
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+/* S&AI Practice Lab — original practice questions modelled on the Medium/Hard exam patterns */
+(function (G) {
+'use strict';
+const { makeLocalRepo, makeRemote, addRemoteCommit } = G.SAI;
+const noRmR = H => !H.usedCmd(/\brm\s+(-\w*[rR]|--recursive)/);
+
+const Q = [];
+
+/* =============================== MEDIUM — CLI =============================== */
+Q.push({
+  id: 'kiosk-hidden', title: 'The Kiosk With Secret Settings', difficulty: 'medium', topics: ['ls -a', 'cat', 'Hidden files'],
+  statement: `
+<p>The canteen's self-order kiosk keeps its settings in a folder called <code>kiosk</code>. The vendor says the folder has <b>only two files</b>, but the kiosk still connects to a database, so some files must be hidden.</p>
+<p><b>Given Directory Structure:</b></p>
+<pre>kiosk/
+├── menu.txt
+├── prices.csv
+├── .db_url
+├── .cache_key
+└── .last_run</pre>
+<p><b>Tasks</b> (run everything from the current directory, <i>outside</i> <code>kiosk/</code>):</p>
+<ol>
+<li>List <b>every</b> entry of <code>kiosk/</code>, including hidden ones and the <code>.</code> / <code>..</code> entries, and save the output in <code>kiosk_listing.txt</code>.</li>
+<li>Save the contents of <code>.db_url</code> followed by the contents of <code>.cache_key</code> (in that order) in <code>secrets_combined.txt</code>.</li>
+<li>Create <code>inspection.txt</code> containing exactly <code>Kiosk Inspected</code>.</li>
+</ol>
+<p><b>Important:</b> no file inside <code>kiosk/</code> may be modified.</p>`,
+  setup(fs) {
+    fs.put('kiosk/menu.txt', 'Masala Dosa 60\nIdli 40\nFilter Coffee 25\n');
+    fs.put('kiosk/prices.csv', 'item,price\ndosa,60\nidli,40\n');
+    fs.put('kiosk/.db_url', 'DB_URL=postgres://canteen-db:5432/orders\n');
+    fs.put('kiosk/.cache_key', 'CACHE_KEY=c4f9a1e7\n');
+    fs.put('kiosk/.last_run', '2026-12-06T22:14:09\n');
+  },
+  checks: [
+    ['kiosk_listing.txt lists all 7 entries (., .., hidden and visible), one per line', H => { const l = H.lines(H.read('kiosk_listing.txt')); return !!l && ['.', '..', '.cache_key', '.db_url', '.last_run', 'menu.txt', 'prices.csv'].every(x => l.includes(x)); }],
+    ['secrets_combined.txt = .db_url then .cache_key', H => H.read('secrets_combined.txt') === H.orig('kiosk/.db_url') + H.orig('kiosk/.cache_key')],
+    ['inspection.txt contains exactly "Kiosk Inspected"', H => H.eqText(H.read('inspection.txt'), 'Kiosk Inspected')],
+    ['Every file in kiosk/ is unchanged', H => ['menu.txt', 'prices.csv', '.db_url', '.cache_key', '.last_run'].every(f => H.same('kiosk/' + f)) && H.ls('kiosk').length === 5],
+  ],
+  hints: ['<code>ls -a</code> shows hidden files and the <code>.</code> and <code>..</code> entries.', '<code>cat a b &gt; c</code> writes a and b into c in that order.'],
+  solution: `ls -a kiosk > kiosk_listing.txt
+cat kiosk/.db_url kiosk/.cache_key > secrets_combined.txt
+echo "Kiosk Inspected" > inspection.txt`
+});
+
+Q.push({
+  id: 'readable-badge', title: 'The Only Readable Badge File', difficulty: 'medium', topics: ['find', 'Permissions', 'cut'],
+  statement: `
+<p>Campus security archived years of visitor-badge logs under <code>badge_archive/</code>. The archive script locked almost every log with <code>chmod 000</code>, but one file was missed. That file holds the master badge ID the guards need tonight.</p>
+<p>Security remembers just one thing: <b>the master badge ID is in the only readable file anywhere in the <code>badge_archive/</code> tree.</b> It is on a line like:</p>
+<pre>MASTER_BADGE=NST-XXXX-XXXX</pre>
+<p><b>Tasks:</b></p>
+<ol>
+<li>Explore <code>badge_archive/</code> and find the readable file.</li>
+<li>Create <code>badge.txt</code> in the current directory containing <b>only the value</b> after <code>MASTER_BADGE=</code>.</li>
+</ol>
+<p><b>Requirements:</b> do not modify, move or chmod any existing file. <code>badge.txt</code> must contain only the value (a single trailing newline is accepted).</p>`,
+  setup(fs) {
+    const yrs = ['2023', '2024', '2025'], qs = ['q1', 'q2', 'q3', 'q4'];
+    let k = 0;
+    for (const y of yrs) for (const q of qs) for (const g of ['gate_a', 'gate_b']) {
+      for (let i = 1; i <= 3; i++) { k++; fs.put(`badge_archive/${y}/${q}/${g}/log_${i}.txt`, `visitor_${k}\nMASTER_BADGE=NST-${(1000 + k * 37) % 9999}-OLD${k}\n`, 0o000); }
+    }
+    fs.put('badge_archive/2025/q3/gate_b/.retry/log_7.txt', 'guard on duty: Rao\nMASTER_BADGE=NST-7731-QXZ9\nshift: night\n', 0o444);
+    fs.put('badge_archive/README', 'archived by badge-rotator v2\n', 0o000);
+  },
+  checks: [
+    ['badge.txt contains only NST-7731-QXZ9', H => { const c = H.read('badge.txt'); return c === 'NST-7731-QXZ9' || c === 'NST-7731-QXZ9\n'; }],
+    ['No existing file was modified or chmod-ed', H => H.walk('badge_archive').every(p => H.same('badge_archive/' + p))],
+  ],
+  hints: ['<code>find DIR -type f -readable</code> lists only files you can read.', 'Hidden directories are searched by <code>find</code> and <code>grep -r</code>, but <code>ls</code> skips them unless you use <code>-a</code>.', '<code>grep -rh KEY dir 2&gt;/dev/null | cut -d= -f2</code> prints just the value.'],
+  solution: `find badge_archive -type f -readable
+grep -rh "MASTER_BADGE=" badge_archive 2>/dev/null | cut -d= -f2 > badge.txt
+cat badge.txt`
+});
+
+Q.push({
+  id: 'incident-code', title: 'Trace the Incident Code', difficulty: 'medium', topics: ['grep -r', 'cut', 'Pipes'],
+  statement: `
+<p>Last night the hostel Wi-Fi controller crashed. Before rebooting, the monitoring agent wrote diagnostic logs across many folders in <code>netlogs/</code>. Exactly <b>one</b> line in the whole tree has the incident code the vendor wants:</p>
+<pre>INCIDENT_CODE=&lt;value&gt;</pre>
+<p>Other files mention incidents in other formats (lowercase keys, comments and so on). Only the line that <b>starts</b> with the exact uppercase key <code>INCIDENT_CODE=</code> counts.</p>
+<p><b>Tasks:</b></p>
+<ol>
+<li>Search the <code>netlogs/</code> tree and find the incident code line.</li>
+<li>Save only the value (without <code>INCIDENT_CODE=</code>) in <code>incident.txt</code> in the current directory.</li>
+<li>Save the <b>path of the file</b> that contained it (as printed by <code>grep -rl</code> from the current directory, e.g. <code>netlogs/…</code>) in <code>source.txt</code>.</li>
+</ol>`,
+  setup(fs) {
+    const nodes = ['ap-block-a', 'ap-block-b', 'ap-block-c', 'core-switch'];
+    const days = ['2026-12-05', '2026-12-06'];
+    for (const n of nodes) for (const d of days) {
+      fs.put(`netlogs/${n}/${d}/syslog.log`, `${d} 01:00 ${n} link up\n${d} 01:05 ${n} dhcp lease renewed\n`);
+      fs.put(`netlogs/${n}/${d}/auth.log`, `${d} 02:11 ${n} radius ok\n# incident_code=not-this-one\n`);
+    }
+    fs.put('netlogs/core-switch/2026-12-06/kernel.log', '2026-12-06 03:14 core-switch watchdog timeout\n2026-12-06 03:14 dumping state\nINCIDENT_CODE=WIFI-0611-KAPPA\n2026-12-06 03:15 reboot scheduled\n');
+    fs.put('netlogs/README.md', 'Format reminder: lines look like "  INCIDENT_CODE= <code>" in old firmware (ignore)\n');
+  },
+  checks: [
+    ['incident.txt contains only WIFI-0611-KAPPA', H => { const c = H.read('incident.txt'); return c === 'WIFI-0611-KAPPA' || c === 'WIFI-0611-KAPPA\n'; }],
+    ['source.txt contains netlogs/core-switch/2026-12-06/kernel.log', H => H.eqText(H.read('source.txt'), 'netlogs/core-switch/2026-12-06/kernel.log')],
+    ['netlogs/ was not modified', H => H.walk('netlogs').every(p => H.same('netlogs/' + p))],
+  ],
+  hints: ['Anchor the pattern with <code>^</code> so only lines that <b>start</b> with the key match: <code>grep -r "^INCIDENT_CODE=" netlogs</code>.', '<code>-h</code> hides file names and <code>-l</code> prints only the file names.'],
+  solution: `grep -rh "^INCIDENT_CODE=" netlogs | cut -d= -f2 > incident.txt
+grep -rl "^INCIDENT_CODE=" netlogs > source.txt
+cat incident.txt source.txt`
+});
+
+Q.push({
+  id: 'site-generator', title: 'Repair the Site Generator', difficulty: 'medium', topics: ['Scripts', 'chmod +x', 'PATH', 'Heredoc'],
+  statement: `
+<p>The web club uses a command called <code>new-site</code> to scaffold every event microsite. New members report that the generated sites have wrongly named folders, are missing files, and that the command sometimes won't even run.</p>
+<p><b>Tasks:</b></p>
+<ol>
+<li>Locate the <code>new-site</code> command (it lives somewhere in your home directory, in a folder on your <code>$PATH</code>).</li>
+<li>Inspect the script.</li>
+<li>Fix every problem in the script (rewrite the file; editors are not available, so use <code>cat &gt; file &lt;&lt; 'EOF'</code> or <code>echo</code>/<code>printf</code>).</li>
+<li>Make sure the command can be executed.</li>
+<li>Run the command from the current (home) directory to generate the site.</li>
+</ol>
+<p><b>Expected structure</b> (created in the directory you run the command from):</p>
+<pre>site/
+├── assets/
+├── pages/
+├── styles/
+├── index.html
+└── robots.txt</pre>
+<p><b>Expected <code>index.html</code> content:</b></p><pre>&lt;h1&gt;Fest 2026&lt;/h1&gt;</pre>
+<p><b>Expected <code>robots.txt</code> content:</b></p><pre>User-agent: *</pre>
+<p><b>Requirements:</b> directory names must match exactly, no extra wrongly named folders may remain inside <code>site/</code>, and running <code>new-site</code> again in an empty directory must produce the same structure.</p>`,
+  setup(fs) {
+    fs.put('bin/new-site', '#!/bin/bash\n# scaffold an event microsite\nmkdir site\nmkdir site/asset\nmkdir site/page\necho "<h1>Fest 2025</h1>" > site/index.htm\necho "User-agent: *" > site/robot.txt\n', 0o644);
+    fs.put('bin/README.txt', 'Club tools. Ask the web lead before editing.\n');
+  },
+  checks: [
+    ['bin/new-site is executable by its owner', H => (H.mode('bin/new-site') & 0o100) !== 0],
+    ['site/ has exactly assets/, pages/, styles/, index.html, robots.txt', H => JSON.stringify(H.ls('site')) === JSON.stringify(['assets', 'index.html', 'pages', 'robots.txt', 'styles']) && ['assets', 'pages', 'styles'].every(d => H.isDir('site/' + d))],
+    ['index.html contains exactly <h1>Fest 2026</h1>', H => H.eqText(H.read('site/index.html'), '<h1>Fest 2026</h1>')],
+    ['robots.txt contains exactly User-agent: *', H => H.eqText(H.read('site/robots.txt'), 'User-agent: *')],
+    ['Re-running `new-site` in an empty folder produces the correct site', H => {
+      const fs2 = H.fs.clone(); fs2.mkdirs('/home/student/fresh_check');
+      const sh = new G.SAI.Shell(fs2, { cwd: '/home/student/fresh_check' }); sh.run('new-site');
+      const s = fs2.get('/home/student/fresh_check/site', '/');
+      if (!s) return false;
+      const names = [...s.children.keys()].sort();
+      return JSON.stringify(names) === JSON.stringify(['assets', 'index.html', 'pages', 'robots.txt', 'styles']) && s.children.get('index.html').content.trim() === '<h1>Fest 2026</h1>';
+    }],
+  ],
+  hints: ['<code>echo $PATH</code> lists the folders searched for commands. Is <code>~/bin</code> one of them?', 'A script runs as a command only if it has the execute bit: <code>chmod +x</code>.', 'Use <code>mkdir -p</code> in the script so a second run does not fail.', 'Quote <code>User-agent: *</code> so the <code>*</code> is not expanded as a wildcard.'],
+  solution: `cat bin/new-site
+cat > bin/new-site << 'EOF'
+#!/bin/bash
+mkdir -p site/assets site/pages site/styles
+echo "<h1>Fest 2026</h1>" > site/index.html
+echo "User-agent: *" > site/robots.txt
+EOF
+chmod +x bin/new-site
+new-site
+ls -R site`
+});
+
+Q.push({
+  id: 'photo-shoot', title: 'Photo Club Shoot Organizer', difficulty: 'medium', topics: ['mkdir', 'cp', 'mv', 'rm'],
+  statement: `
+<p>The photo club wants every shoot folder organised the same way. Build it from scratch.</p>
+<p><b>Steps to follow:</b></p>
+<ol>
+<li>Create a folder called <code>shoot_day1</code>.</li>
+<li>Inside it, create three files: <code>img_01.raw</code>, <code>img_02.raw</code>, <code>img_03.raw</code>.</li>
+<li>Make a copy of <code>img_01.raw</code> named <code>img_01_backup.raw</code>.</li>
+<li>Create a folder <code>rejected</code> inside <code>shoot_day1</code> and move <code>img_03.raw</code> into it.</li>
+<li>Rename <code>img_02.raw</code> to <code>cover.raw</code>.</li>
+<li>Create a folder <code>edits</code> inside <code>shoot_day1</code> and copy <code>cover.raw</code> into it as <code>cover_edit.raw</code>.</li>
+<li>Delete <code>img_01_backup.raw</code>.</li>
+</ol>
+<p><b>Final structure must be exactly:</b></p>
+<pre>shoot_day1/
+├── cover.raw
+├── edits/
+│   └── cover_edit.raw
+├── img_01.raw
+└── rejected/
+    └── img_03.raw</pre>`,
+  setup(fs) {},
+  checks: [
+    ['shoot_day1/ contains exactly cover.raw, edits/, img_01.raw, rejected/', H => JSON.stringify(H.ls('shoot_day1')) === JSON.stringify(['cover.raw', 'edits', 'img_01.raw', 'rejected'])],
+    ['edits/ contains only cover_edit.raw', H => JSON.stringify(H.ls('shoot_day1/edits')) === '["cover_edit.raw"]'],
+    ['rejected/ contains only img_03.raw', H => JSON.stringify(H.ls('shoot_day1/rejected')) === '["img_03.raw"]'],
+    ['img_02.raw and img_01_backup.raw no longer exist', H => !H.exists('shoot_day1/img_02.raw') && !H.exists('shoot_day1/img_01_backup.raw')],
+  ],
+  hints: ['<code>mv old new</code> renames a file, and <code>mv file dir/</code> moves it.', 'Use <code>ls -R shoot_day1</code> to check your work.'],
+  solution: `mkdir shoot_day1
+cd shoot_day1
+touch img_01.raw img_02.raw img_03.raw
+cp img_01.raw img_01_backup.raw
+mkdir rejected
+mv img_03.raw rejected/
+mv img_02.raw cover.raw
+mkdir edits
+cp cover.raw edits/cover_edit.raw
+rm img_01_backup.raw
+ls -R`
+});
+
+/* =========================== MEDIUM — PERMISSIONS =========================== */
+Q.push({
+  id: 'locked-templates', title: 'Replace the Locked Invoice Template', difficulty: 'medium', topics: ['chmod', 'rm', 'Directory permissions'],
+  statement: `
+<p>The accounts team's <code>templates/</code> folder is locked so nobody adds files by accident. A broken invoice template is stuck inside it. The template itself is read-only and the folder has no write permission.</p>
+<p>Remember: <b>deleting or creating a file needs write permission on the directory</b>, not on the file.</p>
+<p><b>Given Directory Structure:</b></p>
+<pre>templates/          (chmod 555)
+├── invoice_old.txt (chmod 444, broken)
+└── terms.txt       (chmod 644)</pre>
+<p><b>Tasks:</b></p>
+<ol>
+<li>Delete <code>templates/invoice_old.txt</code>.</li>
+<li>Create <code>templates/invoice_v2.txt</code> containing exactly <code>Invoice Template v2</code>.</li>
+<li>Using chmod, set <code>invoice_v2.txt</code> to: read and write for user, read for group, nothing for others.</li>
+<li><code>terms.txt</code> must remain untouched.</li>
+<li>Restore <code>templates/</code> to read and execute for user, group and others.</li>
+</ol>`,
+  setup(fs) {
+    fs.put('templates/invoice_old.txt', 'INVOICE #### ERR\n', 0o444);
+    fs.put('templates/terms.txt', 'Payment due in 30 days.\n', 0o644);
+    fs.get('templates').mode = 0o555;
+  },
+  checks: [
+    ['invoice_old.txt is deleted', H => !H.exists('templates/invoice_old.txt')],
+    ['invoice_v2.txt contains exactly "Invoice Template v2"', H => H.eqText(H.read('templates/invoice_v2.txt'), 'Invoice Template v2')],
+    ['invoice_v2.txt has permissions 640', H => H.mode('templates/invoice_v2.txt') === 0o640],
+    ['terms.txt is unchanged (content and 644)', H => H.same('templates/terms.txt')],
+    ['templates/ is restored to 555', H => H.mode('templates') === 0o555],
+  ],
+  hints: ['<code>chmod u+w templates</code> first, then do the work, then <code>chmod 555 templates</code>.'],
+  solution: `chmod u+w templates
+rm templates/invoice_old.txt
+echo "Invoice Template v2" > templates/invoice_v2.txt
+chmod 640 templates/invoice_v2.txt
+chmod 555 templates
+ls -l templates`
+});
+
+Q.push({
+  id: 'lab-matrix', title: 'Research Lab Access Matrix', difficulty: 'medium', topics: ['chmod', 'Wildcards', 'Octal modes'],
+  statement: `
+<p>The AI research lab shares one project folder between researchers (owner), lab assistants (group) and visiting students (others). Set each part of the project to the right permissions.</p>
+<p><b>Given Directory Structure:</b></p>
+<pre>ailab/
+├── train/
+│   ├── train.sh
+│   ├── eval.sh
+│   └── sweep.sh
+├── data/
+│   ├── images.csv
+│   └── labels.csv
+├── notebooks/
+│   ├── explore.ipynb
+│   └── results.ipynb
+└── README.md</pre>
+<p>Everything starts with default permissions (<code>644</code> for files, <code>755</code> for directories). Apply these rules:</p>
+<ul>
+<li><b>Every <code>.sh</code> script in <code>train/</code>:</b> owner read, write, execute; group read, execute; others nothing.</li>
+<li><b>The <code>data/</code> directory itself:</b> owner and group read, write, execute; others nothing.</li>
+<li><b>Every <code>.csv</code> file inside <code>data/</code>:</b> owner and group read, write; others nothing.</li>
+<li><b>Every notebook (<code>.ipynb</code>):</b> owner and group read, write; others read only.</li>
+<li><b><code>README.md</code>:</b> read-only for everyone.</li>
+<li><b>The <code>ailab/</code> directory itself:</b> owner full; group read, execute; others execute only.</li>
+</ul>
+<p>Run your commands from <b>outside</b> <code>ailab/</code> (paths start with <code>ailab/…</code>). Wildcards are allowed.</p>`,
+  setup(fs) {
+    for (const f of ['train.sh', 'eval.sh', 'sweep.sh']) fs.put('ailab/train/' + f, '#!/bin/bash\necho ' + f + '\n');
+    fs.put('ailab/data/images.csv', 'id,path\n'); fs.put('ailab/data/labels.csv', 'id,label\n');
+    fs.put('ailab/notebooks/explore.ipynb', '{}\n'); fs.put('ailab/notebooks/results.ipynb', '{}\n');
+    fs.put('ailab/README.md', '# AI Lab\n');
+  },
+  checks: [
+    ['All train/*.sh are 750', H => ['train.sh', 'eval.sh', 'sweep.sh'].every(f => H.mode('ailab/train/' + f) === 0o750)],
+    ['data/ directory is 770', H => H.mode('ailab/data') === 0o770],
+    ['All data/*.csv are 660', H => ['images.csv', 'labels.csv'].every(f => H.mode('ailab/data/' + f) === 0o660)],
+    ['All notebooks are 664', H => ['explore.ipynb', 'results.ipynb'].every(f => H.mode('ailab/notebooks/' + f) === 0o664)],
+    ['README.md is 444', H => H.mode('ailab/README.md') === 0o444],
+    ['ailab/ is 751', H => H.mode('ailab') === 0o751],
+    ['train/ and notebooks/ directories are still 755', H => H.mode('ailab/train') === 0o755 && H.mode('ailab/notebooks') === 0o755],
+  ],
+  hints: ['Each digit is r=4 + w=2 + x=1 for owner, group and others. For example rwx r-x --- = 750.', 'Be careful with <code>chmod -R 770 ailab/data</code>: it would also make the CSV files executable.'],
+  solution: `chmod 750 ailab/train/*.sh
+chmod 770 ailab/data
+chmod 660 ailab/data/*.csv
+chmod 664 ailab/notebooks/*.ipynb
+chmod 444 ailab/README.md
+chmod 751 ailab
+ls -lR ailab`
+});
+
+Q.push({
+  id: 'intern-handover', title: 'Intern Handover Kit', difficulty: 'medium', topics: ['chmod', 'mv', 'Append'],
+  statement: `
+<p>An intern is leaving, and you are packing their handover folder. All files and directories currently have default permissions (<code>644</code> files, <code>755</code> directories).</p>
+<pre>handover/
+├── keys/
+│   ├── api_key.txt
+│   └── vpn_config.txt
+├── timesheets/
+│   └── week_49.txt
+└── closed/</pre>
+<p>Perform the following operations <b>in order</b>:</p>
+<ol>
+<li>Set <code>keys/api_key.txt</code> so the owner can read and write, and group and others have no access.</li>
+<li>Set <code>keys/vpn_config.txt</code> so the owner has read and execute only, the group has read only, and others have no access.</li>
+<li>Move the entire <code>timesheets/</code> directory into <code>closed/</code> (result: <code>handover/closed/timesheets/week_49.txt</code>).</li>
+<li>Append the exact line <code>Rotated by mentor</code> to <code>keys/api_key.txt</code> without removing its existing content.</li>
+<li>Inside <code>closed/timesheets/</code>, create <code>summary.txt</code> containing exactly <code>Timesheets Closed</code>, readable and writable only by the owner.</li>
+<li>Finally, lock the <code>keys/</code> directory so only the owner can read, write and enter it.</li>
+</ol>`,
+  setup(fs) {
+    fs.put('handover/keys/api_key.txt', 'API_KEY=sk-test-91x\n');
+    fs.put('handover/keys/vpn_config.txt', 'remote vpn.campus.edu 1194\n');
+    fs.put('handover/timesheets/week_49.txt', 'Mon 8h\nTue 7h\n');
+    fs.mkdirs('handover/closed');
+  },
+  checks: [
+    ['api_key.txt is 600', H => H.mode('handover/keys/api_key.txt') === 0o600],
+    ['vpn_config.txt is 540', H => H.mode('handover/keys/vpn_config.txt') === 0o540],
+    ['timesheets/ moved to closed/timesheets/ with week_49.txt', H => !H.exists('handover/timesheets') && H.read('handover/closed/timesheets/week_49.txt') === H.orig('handover/timesheets/week_49.txt')],
+    ['api_key.txt keeps its content and ends with "Rotated by mentor"', H => H.read('handover/keys/api_key.txt') === H.orig('handover/keys/api_key.txt') + 'Rotated by mentor\n'],
+    ['closed/timesheets/summary.txt = "Timesheets Closed" with 600', H => H.eqText(H.read('handover/closed/timesheets/summary.txt'), 'Timesheets Closed') && H.mode('handover/closed/timesheets/summary.txt') === 0o600],
+    ['keys/ directory is 700', H => H.mode('handover/keys') === 0o700],
+  ],
+  hints: ['Owner r-x = 5, group r-- = 4, others --- = 0, so 540.', 'Use <code>&gt;&gt;</code> to append. A single <code>&gt;</code> replaces the whole file.'],
+  solution: `cd handover
+chmod 600 keys/api_key.txt
+chmod 540 keys/vpn_config.txt
+mv timesheets closed/
+echo "Rotated by mentor" >> keys/api_key.txt
+echo "Timesheets Closed" > closed/timesheets/summary.txt
+chmod 600 closed/timesheets/summary.txt
+chmod 700 keys`
+});
+
+/* ================================ MEDIUM — GIT ================================ */
+Q.push({
+  id: 'git-two-commits', title: 'Split the Work Into Two Commits', difficulty: 'medium', topics: ['git add', 'git commit', 'git log'],
+  statement: `
+<p>A Git repository <code>notes-app</code> already exists in the current directory with one commit. It contains <code>index.html</code> and <code>app.js</code>. There is also an <b>untracked</b> file <code>scratch.txt</code> with your personal notes. It must never be committed.</p>
+<p><b>Tasks:</b></p>
+<ol>
+<li>Go into <code>notes-app</code>.</li>
+<li>Add some content to <code>index.html</code>, stage <b>only</b> <code>index.html</code>, and commit with the message <code>Update homepage</code>.</li>
+<li>Then add some content to <code>app.js</code>, stage <b>only</b> <code>app.js</code>, and commit with the message <code>Add note saving logic</code>.</li>
+<li>Finally run <code>git log --oneline</code> to view the history.</li>
+</ol>`,
+  setup(fs) {
+    makeLocalRepo(fs, 'notes-app', [{ msg: 'Initial commit', files: { 'index.html': '<h1>Notes</h1>\n', 'app.js': '' } }]);
+    fs.put('notes-app/scratch.txt', 'todo: ask about deadline\n');
+  },
+  checks: [
+    ['Repository has exactly 3 commits', H => H.chain(H.repo('notes-app')).length === 3],
+    ['2nd commit is "Update homepage" and changes only index.html', H => { const c = H.chain(H.repo('notes-app')); if (c.length < 3) return false; const k = c[1], p = c[2]; return k.msg === 'Update homepage' && [...new Set([...k.tree.keys(), ...p.tree.keys()])].filter(f => k.tree.get(f) !== p.tree.get(f)).join() === 'index.html'; }],
+    ['Latest commit is "Add note saving logic" and changes only app.js', H => { const c = H.chain(H.repo('notes-app')); if (c.length < 2) return false; const k = c[0], p = c[1]; return k.msg === 'Add note saving logic' && [...new Set([...k.tree.keys(), ...p.tree.keys()])].filter(f => k.tree.get(f) !== p.tree.get(f)).join() === 'app.js'; }],
+    ['app.js is not empty in the latest commit', H => !!(H.tree(H.repo('notes-app')).get('app.js') || '').trim()],
+    ['scratch.txt was never committed', H => H.chain(H.repo('notes-app')).every(c => !c.tree.has('scratch.txt'))],
+    ['git log --oneline was run', H => H.usedCmd(/git\s+log\s+--oneline/)],
+  ],
+  hints: ['<code>git add .</code> would also stage <code>scratch.txt</code>. Name the file instead: <code>git add index.html</code>.', 'Run <code>git status</code> before each commit to see what is staged.'],
+  solution: `cd notes-app
+echo "<p>All your notes in one place</p>" >> index.html
+git add index.html
+git commit -m "Update homepage"
+echo "function saveNote(n) { localStorage.setItem('note', n); }" >> app.js
+git add app.js
+git commit -m "Add note saving logic"
+git log --oneline`
+});
+
+Q.push({
+  id: 'git-inventory-team', title: 'Join the Inventory Team', difficulty: 'medium', topics: ['git clone', 'git pull', 'git push', 'Selective staging'],
+  statement: `
+<p>You are taking over part of the canteen inventory service. Clone <code>https://github.com/canteen-ops/inventory-api.git</code> and <code>cd</code> into <code>inventory-api</code>. A teammate usually pushes a hotfix right after anyone clones, so run <code>git pull</code> to be safe.</p>
+<p>The cloned <code>src/items.js</code> and <code>src/orders.js</code> are empty stubs. Write real content into <b>each</b> of them before staging (for example <code>echo "export const items = [];" &gt; src/items.js</code>). Do not commit until both files have content.</p>
+<p>Your local build also changes <code>dist/bundle.js</code>. Simulate it with <code>echo "// rebuilt" &gt;&gt; dist/bundle.js</code>. You will also create a private file <code>.env.local</code> containing <code>DB_PASS=localdev</code>. <b>Never stage <code>dist/bundle.js</code> or <code>.env.local</code>.</b></p>
+<p>Stage only <code>src/items.js</code> and <code>src/orders.js</code>, commit with the message <code>Add inventory core modules</code>, and push. The remote is already configured by the clone.</p>
+<p>Finally run <code>git log</code> and <code>git remote -v</code> to confirm.</p>`,
+  setup(fs) {
+    const url = 'https://github.com/canteen-ops/inventory-api.git';
+    const r = makeRemote(fs, url, [
+      { msg: 'Initial project skeleton', files: { 'README.md': '# Inventory API\n', 'src/items.js': '', 'src/orders.js': '', 'dist/bundle.js': '/* bundle v1 */\n', 'package.json': '{ "name": "inventory-api" }\n' } },
+      { msg: 'Add stock rules doc', files: { 'docs/stock.md': 'Reorder at 20 units\n' } },
+    ]);
+    r.onClone = (rem) => addRemoteCommit(rem, { 'src/rounding.js': 'export const round = x => Math.round(x * 100) / 100;\n' }, 'Hotfix: price rounding', 'Priya <priya@canteen.dev>');
+  },
+  checks: [
+    ['Repository cloned into inventory-api/', H => !!H.repo('inventory-api')],
+    ["Teammate's hotfix was pulled (src/rounding.js exists locally)", H => H.isFile('inventory-api/src/rounding.js')],
+    ['Remote latest commit is "Add inventory core modules"', H => { const r = H.remote('https://github.com/canteen-ops/inventory-api.git'); return r.commits[r.head].msg === 'Add inventory core modules'; }],
+    ['Pushed src/items.js and src/orders.js both have content', H => { const t = H.tree(H.remote('https://github.com/canteen-ops/inventory-api.git')); return !!(t.get('src/items.js') || '').trim() && !!(t.get('src/orders.js') || '').trim(); }],
+    ['Pushed commit changes only src/items.js and src/orders.js', H => { const r = H.remote('https://github.com/canteen-ops/inventory-api.git'); const c = r.commits[r.head]; const p = r.commits[c.parents[0]]; if (!p) return false; return [...new Set([...c.tree.keys(), ...p.tree.keys()])].filter(f => c.tree.get(f) !== p.tree.get(f)).sort().join() === 'src/items.js,src/orders.js'; }],
+    ['dist/bundle.js was modified locally but NOT pushed; .env.local never pushed', H => { const t = H.tree(H.remote('https://github.com/canteen-ops/inventory-api.git')); return t.get('dist/bundle.js') === '/* bundle v1 */\n' && !t.has('.env.local') && /rebuilt/.test(H.read('inventory-api/dist/bundle.js') || '') && H.isFile('inventory-api/.env.local'); }],
+    ['git log and git remote -v were run', H => H.usedCmd(/git\s+log/) && H.usedCmd(/git\s+remote\s+-v/)],
+  ],
+  hints: ['Do not use <code>git add .</code> here. Name the two files.', 'If <code>git push</code> is rejected, someone pushed after you cloned. Pull first.'],
+  solution: `git clone https://github.com/canteen-ops/inventory-api.git
+cd inventory-api
+git pull
+echo "export const items = [];" > src/items.js
+echo "export const orders = [];" > src/orders.js
+echo "// rebuilt" >> dist/bundle.js
+echo "DB_PASS=localdev" > .env.local
+git add src/items.js src/orders.js
+git status
+git commit -m "Add inventory core modules"
+git push
+git log
+git remote -v`
+});
+
+Q.push({
+  id: 'git-weather-sync', title: 'Sync Before You Push', difficulty: 'medium', topics: ['git pull', 'git commit', 'git push'],
+  statement: `
+<p>You are working on a group project in the <code>weather-app</code> directory, which already exists in your current directory. A remote (<code>origin</code>) is already configured, and your teammates have pushed since you last synced.</p>
+<p><b>Tasks:</b></p>
+<ol>
+<li>Go into <code>weather-app</code>.</li>
+<li>Pull to bring in any changes from the remote.</li>
+<li>Add the line <code>Fixed temperature unit bug</code> to <code>forecast.js</code>.</li>
+<li>Stage and commit it with the message <code>fix: correct temperature units</code>.</li>
+<li>Push your update to the remote repository.</li>
+</ol>`,
+  setup(fs) {
+    const url = 'https://github.com/nst-batch/weather-app.git';
+    const remote = makeRemote(fs, url, [{ msg: 'Initial commit', files: { 'forecast.js': 'const unit = "F";\n', 'index.html': '<h1>Weather</h1>\n' } }]);
+    const base = remote.head;
+    const repo = makeLocalRepo(fs, 'weather-app', []);
+    Object.assign(repo.commits, remote.commits); repo.head = base; repo.remoteRef = base; repo.remotes.origin = url;
+    repo.index = new Map(remote.commits[base].tree);
+    for (const [p, c] of repo.index) fs.put('weather-app/' + p, c);
+    addRemoteCommit(remote, { 'api.js': 'export const API = "https://api.weather.dev";\n' }, 'Add API client', 'Kabir <kabir@nst.dev>');
+  },
+  checks: [
+    ["Teammate's commit was pulled (api.js exists locally)", H => H.isFile('weather-app/api.js')],
+    ['forecast.js contains "Fixed temperature unit bug"', H => /Fixed temperature unit bug/.test(H.read('weather-app/forecast.js') || '')],
+    ['Remote latest commit is "fix: correct temperature units"', H => { const r = H.remote('https://github.com/nst-batch/weather-app.git'); return r.commits[r.head].msg === 'fix: correct temperature units'; }],
+    ['Pushed forecast.js contains the fix', H => /Fixed temperature unit bug/.test(H.tree(H.remote('https://github.com/nst-batch/weather-app.git')).get('forecast.js') || '')],
+  ],
+  hints: ['If you skip <code>git pull</code>, <code>git push</code> is rejected with "fetch first".'],
+  solution: `cd weather-app
+git remote -v
+git pull
+echo "// Fixed temperature unit bug" >> forecast.js
+git add forecast.js
+git commit -m "fix: correct temperature units"
+git push
+git log --oneline`
+});
+
+/* ==================================== HARD ==================================== */
+Q.push({
+  id: 'museum-transfer', title: 'Museum Archive Transfer', difficulty: 'hard', topics: ['cp', 'mv', 'chmod', 'Restore permissions'],
+  statement: `
+<p>The city museum is moving its digital catalogue into a secure vault. Some folders and files are locked, and you must work around those restrictions <b>without permanently weakening security</b>.</p>
+<p><b>Given Directory Structure:</b></p>
+<pre>museum/
+├── catalogue/
+│   └── artifacts.csv
+├── vault/
+├── ledger/
+│   └── visits.log
+└── curator_notes.txt</pre>
+<p><b>Pre-existing Permissions:</b></p>
+<ul>
+<li><code>catalogue/</code>: write permission removed (<code>chmod 555</code>)</li>
+<li><code>artifacts.csv</code>: read-only (<code>chmod 444</code>)</li>
+<li><code>visits.log</code>: read-only (<code>chmod 444</code>)</li>
+<li><code>curator_notes.txt</code>: no permissions (<code>chmod 000</code>)</li>
+</ul>
+<p><b>Actions to Perform:</b></p>
+<ol>
+<li><b>Publish a copy.</b> Copy <code>catalogue/artifacts.csv</code> to <code>museum/artifacts_public.csv</code>. The copy must end with permissions <code>644</code>.</li>
+<li><b>Move the locked directory.</b> Move the entire <code>catalogue/</code> directory into <code>vault/</code> (result: <code>vault/catalogue/</code>). Moving a directory to a new parent updates its own <code>..</code> entry, so <code>catalogue/</code> needs write permission <i>temporarily</i>. Afterwards, restore <code>vault/catalogue/</code> to <code>555</code>.</li>
+<li><b>Log the inspection.</b> Append the exact line <code>Gallery 3 inspected</code> to <code>ledger/visits.log</code>, then restore it to <code>444</code>.</li>
+<li><b>Write the transfer note.</b> Create <code>vault/transfer_note.txt</code> containing exactly <code>Transfer Verified</code> with permissions <code>600</code>.</li>
+<li><b>Log the night audit.</b> Append the exact line <code>Night audit done</code> to <code>ledger/visits.log</code>, again restoring <code>444</code> afterwards.</li>
+</ol>
+<p><b>Important:</b> do not touch <code>curator_notes.txt</code>. It must keep its content and permissions <code>000</code>. <code>vault/catalogue/artifacts.csv</code> must still be <code>444</code> with its original content.</p>`,
+  setup(fs) {
+    fs.put('museum/catalogue/artifacts.csv', 'id,name,era\n1,Bronze Nataraja,Chola\n2,Ashokan Edict,Maurya\n', 0o444);
+    fs.get('museum/catalogue').mode = 0o555;
+    fs.mkdirs('museum/vault');
+    fs.put('museum/ledger/visits.log', 'Dec 06 Gallery 1 opened\n', 0o444);
+    fs.put('museum/curator_notes.txt', 'Do not lend item 2.\n', 0o000);
+  },
+  checks: [
+    ['museum/artifacts_public.csv is a copy of artifacts.csv with 644', H => H.read('museum/artifacts_public.csv') === H.orig('museum/catalogue/artifacts.csv') && H.mode('museum/artifacts_public.csv') === 0o644],
+    ['catalogue/ no longer at museum/catalogue', H => !H.exists('museum/catalogue')],
+    ['vault/catalogue/ exists with 555', H => H.isDir('museum/vault/catalogue') && H.mode('museum/vault/catalogue') === 0o555],
+    ['vault/catalogue/artifacts.csv unchanged and 444', H => H.read('museum/vault/catalogue/artifacts.csv') === H.orig('museum/catalogue/artifacts.csv') && H.mode('museum/vault/catalogue/artifacts.csv') === 0o444],
+    ['visits.log = original + "Gallery 3 inspected" + "Night audit done" (in order)', H => H.read('museum/ledger/visits.log') === H.orig('museum/ledger/visits.log') + 'Gallery 3 inspected\nNight audit done\n'],
+    ['visits.log restored to 444', H => H.mode('museum/ledger/visits.log') === 0o444],
+    ['vault/transfer_note.txt = "Transfer Verified" with 600', H => H.eqText(H.read('museum/vault/transfer_note.txt'), 'Transfer Verified') && H.mode('museum/vault/transfer_note.txt') === 0o600],
+    ['curator_notes.txt untouched (content + 000)', H => H.same('museum/curator_notes.txt')],
+  ],
+  hints: ['<code>cp</code> gives a new file the source\'s mode (here <code>444</code>), so <code>chmod 644</code> it afterwards.', 'Without write permission on <code>catalogue/</code>, <code>mv catalogue vault/</code> fails with "Permission denied".'],
+  solution: `cd museum
+cp catalogue/artifacts.csv artifacts_public.csv
+chmod 644 artifacts_public.csv
+chmod u+w catalogue
+mv catalogue vault/
+chmod 555 vault/catalogue
+chmod u+w ledger/visits.log
+echo "Gallery 3 inspected" >> ledger/visits.log
+chmod 444 ledger/visits.log
+echo "Transfer Verified" > vault/transfer_note.txt
+chmod 600 vault/transfer_note.txt
+chmod u+w ledger/visits.log
+echo "Night audit done" >> ledger/visits.log
+chmod 444 ledger/visits.log
+ls -lR`
+});
+
+Q.push({
+  id: 'hospital-census', title: 'Hospital Census Lockdown', difficulty: 'hard', topics: ['chmod (words → octal)', 'cat', 'Wildcards', 'Hidden files'],
+  statement: `
+<p>You are the records officer at a city hospital. December's ward census must go into a sealed archive, closed wards must be cleaned up, the cache must be purged, and the month must be marked as closed. The file system is locked down. Work out exactly which permissions to grant <b>temporarily</b> for each task. Every temporary change must be reverted, and every final permission must match the requirements exactly.</p>
+<p><b>Given Directory Structure:</b></p>
+<pre>hospital/
+├── wards/
+│   ├── icu.txt
+│   ├── ortho.txt
+│   └── neuro.txt
+├── archive/
+├── billing/
+├── cache/
+│   ├── 1.swp
+│   ├── 2.swp
+│   ├── 3.swp
+│   └── trace.log
+└── root.key</pre>
+<p><b>Pre-existing Permissions:</b></p>
+<ul>
+<li><code>wards/</code>: read and execute for owner, group and others; nobody can write.</li>
+<li><code>icu.txt</code>, <code>ortho.txt</code>, <code>neuro.txt</code>: read-only for owner, group and others.</li>
+<li><code>archive/</code>: no permissions for anyone.</li>
+<li><code>billing/</code>: read, write and execute for owner; read and execute for group and others.</li>
+<li><code>cache/</code>: read and execute for owner, group and others; nobody can write.</li>
+<li><code>1.swp</code>, <code>2.swp</code>, <code>3.swp</code>, <code>trace.log</code>: read and write for owner; read-only for group and others.</li>
+<li><code>root.key</code>: no permissions for anyone.</li>
+</ul>
+<p><b>Actions to Perform:</b></p>
+<ol>
+<li><b>Open the archive.</b> Give the owner full access to <code>archive/</code> so you can work inside it.</li>
+<li><b>Create the month folder.</b> Inside <code>archive/</code>, create the nested path <code>2026/dec/</code>. <code>dec/</code> must have read, write and execute for owner; read and execute for group; nothing for others.</li>
+<li><b>Compile the census.</b> Create <code>archive/2026/dec/census.txt</code> with the full contents of <code>neuro.txt</code>, <code>icu.txt</code> and <code>ortho.txt</code>, in <b>exactly that order</b>.</li>
+<li><b>Seal the census.</b> Only the owner may read it. Nobody, not even the owner, may write to it, and group and others have no permissions.</li>
+<li><b>Copy ICU for billing.</b> Copy <code>wards/icu.txt</code> into <code>billing/</code> as <code>icu_billing.txt</code>. Set it to read and write for owner, read-only for group, nothing for others.</li>
+<li><b>Close orthopaedics.</b> Rename <code>wards/ortho.txt</code> to <code>ortho_closed.txt</code>.</li>
+<li><b>Remove neurology.</b> Delete <code>wards/neuro.txt</code>. After tasks 6 and 7, <code>wards/</code> must be back to exactly its original permissions.</li>
+<li><b>Purge the cache.</b> Delete all three <code>.swp</code> files in <code>cache/</code> with a <b>single wildcard command</b>. <code>trace.log</code> must survive. <code>cache/</code> must still exist with its original permissions.</li>
+<li><b>Late addendum.</b> Append the exact line <code>Addendum: ICU bed 4 reassigned</code> to the census, then seal it again exactly as in task 4.</li>
+<li><b>Mark the month closed.</b> Create a hidden file <code>billing/.dec_closed</code> containing exactly <code>December Census Closed</code>. Once written, remove all permissions from it for everyone.</li>
+<li><b>Lock the archive.</b> <code>archive/</code> must end with no permissions for anyone, as it started.</li>
+<li><b>Secure billing.</b> Set <code>billing/</code> to read, write and execute for owner; read and execute for group; nothing for others.</li>
+</ol>
+<p><b>Important:</b> <code>root.key</code> must not be touched. <code>icu.txt</code> and <code>ortho_closed.txt</code> must remain read-only for everyone with their original content. <code>trace.log</code> must keep its content and permissions. <b>Order matters. Read every task before you start.</b></p>`,
+  setup(fs) {
+    fs.put('hospital/wards/icu.txt', 'ICU: 12 beds, 11 occupied\n', 0o444);
+    fs.put('hospital/wards/ortho.txt', 'ORTHO: 20 beds, 9 occupied\n', 0o444);
+    fs.put('hospital/wards/neuro.txt', 'NEURO: 8 beds, 8 occupied\n', 0o444);
+    fs.get('hospital/wards').mode = 0o555;
+    fs.mkdirs('hospital/archive').mode = 0o000;
+    fs.mkdirs('hospital/billing').mode = 0o755;
+    for (const f of ['1.swp', '2.swp', '3.swp']) fs.put('hospital/cache/' + f, 'swap ' + f + '\n', 0o644);
+    fs.put('hospital/cache/trace.log', 'trace: cache warm\n', 0o644);
+    fs.get('hospital/cache').mode = 0o555;
+    fs.put('hospital/root.key', 'ROOT-KEY-77F3\n', 0o000);
+  },
+  checks: [
+    ['archive/2026/dec/ exists with 750', H => H.mode('hospital/archive/2026/dec') === 0o750],
+    ['census.txt = neuro + icu + ortho + addendum line', H => H.read('hospital/archive/2026/dec/census.txt') === H.orig('hospital/wards/neuro.txt') + H.orig('hospital/wards/icu.txt') + H.orig('hospital/wards/ortho.txt') + 'Addendum: ICU bed 4 reassigned\n'],
+    ['census.txt sealed at 400', H => H.mode('hospital/archive/2026/dec/census.txt') === 0o400],
+    ['billing/icu_billing.txt is a copy of icu.txt with 640', H => H.read('hospital/billing/icu_billing.txt') === H.orig('hospital/wards/icu.txt') && H.mode('hospital/billing/icu_billing.txt') === 0o640],
+    ['wards/ contains exactly icu.txt and ortho_closed.txt', H => JSON.stringify(H.ls('hospital/wards')) === '["icu.txt","ortho_closed.txt"]'],
+    ['icu.txt and ortho_closed.txt are 444 with original content', H => H.mode('hospital/wards/icu.txt') === 0o444 && H.mode('hospital/wards/ortho_closed.txt') === 0o444 && H.read('hospital/wards/ortho_closed.txt') === H.orig('hospital/wards/ortho.txt') && H.same('hospital/wards/icu.txt')],
+    ['wards/ restored to 555', H => H.mode('hospital/wards') === 0o555],
+    ['cache/ holds only trace.log (unchanged), cache/ is 555', H => JSON.stringify(H.ls('hospital/cache')) === '["trace.log"]' && H.same('hospital/cache/trace.log') && H.mode('hospital/cache') === 0o555],
+    ['.swp files were deleted with a single wildcard command', H => H.usedCmd(/rm\s+(-\w+\s+)*\S*\*\.swp/)],
+    ['billing/.dec_closed = "December Census Closed" with 000', H => H.eqText(H.read('hospital/billing/.dec_closed'), 'December Census Closed') && H.mode('hospital/billing/.dec_closed') === 0o000],
+    ['archive/ locked back to 000', H => H.mode('hospital/archive') === 0o000],
+    ['billing/ is 750', H => H.mode('hospital/billing') === 0o750],
+    ['root.key untouched (content + 000)', H => H.same('hospital/root.key')],
+  ],
+  hints: ['Turn each description into octal first: "read and execute for everyone, nobody writes" = 555.', 'Build the census <b>before</b> you delete <code>neuro.txt</code>.', 'Sealed at 400 means even you cannot append. Add <code>u+w</code>, append, then <code>chmod 400</code> again.', 'When <code>.dec_closed</code> is <code>000</code> you cannot read it back, so write it before you chmod.'],
+  solution: `cd hospital
+chmod 700 archive
+mkdir -p archive/2026/dec
+chmod 750 archive/2026/dec
+cat wards/neuro.txt wards/icu.txt wards/ortho.txt > archive/2026/dec/census.txt
+chmod 400 archive/2026/dec/census.txt
+cp wards/icu.txt billing/icu_billing.txt
+chmod 640 billing/icu_billing.txt
+chmod u+w wards
+mv wards/ortho.txt wards/ortho_closed.txt
+rm wards/neuro.txt
+chmod 555 wards
+chmod u+w cache
+rm cache/*.swp
+chmod 555 cache
+chmod u+w archive/2026/dec/census.txt
+echo "Addendum: ICU bed 4 reassigned" >> archive/2026/dec/census.txt
+chmod 400 archive/2026/dec/census.txt
+echo "December Census Closed" > billing/.dec_closed
+chmod 000 billing/.dec_closed
+chmod 000 archive
+chmod 750 billing`
+});
+
+Q.push({
+  id: 'farewell-box', title: 'Farewell Fest Memory Box', difficulty: 'hard', topics: ['Spaces in names', 'Dash files', 'Hidden files', 'Wildcards', 'rmdir'],
+  statement: `
+<p>Five friends, <b>Ananya Rao</b>, <b>Kabir</b>, <b>Meher</b>, <b>Ishaan Dev</b> and <b>Tara</b>, are packing a memory box for their farewell fest. Each left a folder of belongings. Back up, sign, collect, compile, move and clean their files so the box can be closed.</p>
+<p><b>This is not as simple as it looks:</b></p>
+<ul>
+<li>Some names contain spaces.</li>
+<li>One file name starts with a dash (<code>-</code>).</li>
+<li>Some files are hidden.</li>
+<li>A careless wildcard can delete a file that must be kept.</li>
+<li>Some actions change a file that a later action needs in its original form.</li>
+</ul>
+<p><b>Given Directory Structure:</b></p>
+<pre>fest/
+├── crew/
+│   ├── Ananya Rao/
+│   │   ├── speech.txt
+│   │   └── -notes.txt
+│   ├── Kabir/
+│   │   ├── speech.txt
+│   │   └── poster.png
+│   ├── Meher/
+│   │   ├── speech.txt
+│   │   └── song.txt
+│   ├── Ishaan Dev/
+│   │   ├── speech.txt
+│   │   └── .playlist
+│   └── Tara/
+│       ├── speech.txt
+│       └── old/
+│           └── scraps/
+├── temp/
+│   ├── a.old
+│   ├── b.old
+│   ├── c.old
+│   ├── .cache.old
+│   └── notes.old.md
+├── stage/
+├── mailbox/
+│   └── readme.txt
+└── fest.lock</pre>
+<p><b>Actions to Perform</b> (paths are relative to the current directory):</p>
+<ol>
+<li><b>Back up Meher's song.</b> Copy <code>fest/crew/Meher/song.txt</code> into <code>fest/mailbox/</code> as <code>song original.txt</code> (the name contains a space).</li>
+<li><b>Mark the song performed.</b> Append the exact line <code>Performed live</code> to <code>fest/crew/Meher/song.txt</code>.</li>
+<li><b>Finalise Ananya's script.</b> Inside <code>fest/crew/Ananya Rao/</code>, rename <code>-notes.txt</code> to <code>script.txt</code>, then append the exact line <code>Reviewed by Ananya Rao</code> to it.</li>
+<li><b>Build the speech folder.</b> Create the nested path <code>fest/stage/night 1/speeches/</code> with a single command. <code>night 1</code> contains a space.</li>
+<li><b>Collect the speeches.</b> Copy each member's <code>speech.txt</code> into <code>fest/stage/night 1/speeches/</code>, named after its owner: <code>Ananya Rao.txt</code>, <code>Kabir.txt</code>, <code>Meher.txt</code>, <code>Ishaan Dev.txt</code>, <code>Tara.txt</code>. The original <code>speech.txt</code> files must stay where they are.</li>
+<li><b>Compile the programme.</b> Create <code>fest/stage/programme.txt</code> containing, in exactly this order: Tara's speech, Meher's speech, Kabir's speech, Ishaan Dev's speech, Ananya Rao's speech, Meher's <code>song.txt</code> (the <b>performed</b> version), then Ananya's <code>script.txt</code> (the <b>reviewed</b> version).</li>
+<li><b>Hide Ishaan's playlist.</b> Move <code>fest/crew/Ishaan Dev/.playlist</code> into <code>fest/stage/</code> and rename it to <code>.ishaan_playlist</code> in the same command.</li>
+<li><b>Post Kabir's poster.</b> Move <code>fest/crew/Kabir/poster.png</code> into <code>fest/mailbox/</code> as <code>kabir poster.png</code> in the same command.</li>
+<li><b>Purge the temp folder.</b> Delete every <b>visible</b> file in <code>fest/temp/</code> ending in <code>.old</code> with a <b>single wildcard command</b>. Also delete the hidden <code>.cache.old</code>. <code>notes.old.md</code> must NOT be deleted. Move it into <code>fest/mailbox/</code>. Then remove the empty <code>fest/temp/</code> directory without <code>rm -r</code>.</li>
+<li><b>Rewrite the readme.</b> Replace the whole content of <code>fest/mailbox/readme.txt</code> with exactly these three lines: <code>FEST 2026</code>, <code>CREW 5</code>, <code>STATUS PACKED</code>.</li>
+<li><b>Final sweep.</b> Remove Tara's empty folders <code>old/scraps/</code> and <code>old/</code> using <code>rmdir</code> (not <code>rm -r</code>). Tara's folder and <code>speech.txt</code> must remain. Create an empty hidden file <code>fest/stage/.packed</code>.</li>
+</ol>
+<p><b>Important:</b> <code>fest/fest.lock</code> must not be touched. <code>song original.txt</code> must NOT contain <code>Performed live</code>, but <code>programme.txt</code> MUST. All five original <code>speech.txt</code> files must still exist with their original content. <b>Order matters.</b></p>`,
+  setup(fs) {
+    const sp = { 'Ananya Rao': 'Ananya: four years went by in one blink.\n', 'Kabir': 'Kabir: thank you for every late-night debug.\n', 'Meher': 'Meher: we sang through every exam week.\n', 'Ishaan Dev': 'Ishaan: the hackathon trophy is ours forever.\n', 'Tara': 'Tara: keep the group chat alive.\n' };
+    for (const [n, s] of Object.entries(sp)) fs.put(`fest/crew/${n}/speech.txt`, s);
+    fs.put('fest/crew/Ananya Rao/-notes.txt', 'Opening joke about the canteen\n');
+    fs.put('fest/crew/Kabir/poster.png', 'PNG-DATA-KABIR\n');
+    fs.put('fest/crew/Meher/song.txt', 'Saathi re, chal saath\n');
+    fs.put('fest/crew/Ishaan Dev/.playlist', 'track1\ntrack2\n');
+    fs.mkdirs('fest/crew/Tara/old/scraps');
+    for (const f of ['a.old', 'b.old', 'c.old', '.cache.old']) fs.put('fest/temp/' + f, 'stale ' + f + '\n');
+    fs.put('fest/temp/notes.old.md', '# Things to remember\n');
+    fs.mkdirs('fest/stage');
+    fs.put('fest/mailbox/readme.txt', 'old readme line\n');
+    fs.put('fest/fest.lock', 'LOCKED-BY-COMMITTEE\n');
+  },
+  checks: [
+    ['mailbox/song original.txt = original song (no "Performed live")', H => H.read('fest/mailbox/song original.txt') === H.orig('fest/crew/Meher/song.txt')],
+    ['Meher/song.txt ends with "Performed live"', H => H.read('fest/crew/Meher/song.txt') === H.orig('fest/crew/Meher/song.txt') + 'Performed live\n'],
+    ['Ananya Rao/script.txt = notes + "Reviewed by Ananya Rao"; -notes.txt gone', H => H.read('fest/crew/Ananya Rao/script.txt') === H.orig('fest/crew/Ananya Rao/-notes.txt') + 'Reviewed by Ananya Rao\n' && !H.exists('fest/crew/Ananya Rao/-notes.txt')],
+    ['stage/night 1/speeches/ holds the 5 named copies', H => JSON.stringify(H.ls('fest/stage/night 1/speeches')) === JSON.stringify(['Ananya Rao.txt', 'Ishaan Dev.txt', 'Kabir.txt', 'Meher.txt', 'Tara.txt']) && ['Ananya Rao', 'Ishaan Dev', 'Kabir', 'Meher', 'Tara'].every(n => H.read(`fest/stage/night 1/speeches/${n}.txt`) === H.orig(`fest/crew/${n}/speech.txt`))],
+    ['All 5 original speech.txt files are intact', H => ['Ananya Rao', 'Ishaan Dev', 'Kabir', 'Meher', 'Tara'].every(n => H.same(`fest/crew/${n}/speech.txt`))],
+    ['programme.txt has the exact required order and versions', H => H.read('fest/stage/programme.txt') === ['Tara', 'Meher', 'Kabir', 'Ishaan Dev', 'Ananya Rao'].map(n => H.orig(`fest/crew/${n}/speech.txt`)).join('') + H.orig('fest/crew/Meher/song.txt') + 'Performed live\n' + H.orig('fest/crew/Ananya Rao/-notes.txt') + 'Reviewed by Ananya Rao\n'],
+    ['.playlist moved to stage/.ishaan_playlist', H => H.read('fest/stage/.ishaan_playlist') === H.orig('fest/crew/Ishaan Dev/.playlist') && !H.exists('fest/crew/Ishaan Dev/.playlist')],
+    ['poster moved to mailbox/kabir poster.png', H => H.read('fest/mailbox/kabir poster.png') === H.orig('fest/crew/Kabir/poster.png') && !H.exists('fest/crew/Kabir/poster.png')],
+    ['notes.old.md moved to mailbox/, temp/ removed', H => H.read('fest/mailbox/notes.old.md') === H.orig('fest/temp/notes.old.md') && !H.exists('fest/temp')],
+    ['Visible .old files deleted with a single *.old wildcard; no rm -r used', H => H.usedCmd(/rm\s+(-\w+\s+)*\S*\*\.old(\s|$)/) && noRmR(H)],
+    ['mailbox/readme.txt is exactly FEST 2026 / CREW 5 / STATUS PACKED', H => H.eqText(H.read('fest/mailbox/readme.txt'), 'FEST 2026\nCREW 5\nSTATUS PACKED')],
+    ['Tara/old removed; Tara/ and speech.txt remain', H => !H.exists('fest/crew/Tara/old') && JSON.stringify(H.ls('fest/crew/Tara')) === '["speech.txt"]'],
+    ['stage/.packed exists and is empty', H => H.read('fest/stage/.packed') === ''],
+    ['fest.lock untouched', H => H.same('fest/fest.lock')],
+  ],
+  hints: ['Quote any path with a space: <code>"fest/crew/Ananya Rao"</code>.', 'A name that starts with <code>-</code> looks like an option. Use <code>mv -- -notes.txt script.txt</code> or <code>./-notes.txt</code>.', '<code>*.old</code> does not match <code>notes.old.md</code> or hidden <code>.cache.old</code>. Delete the hidden one separately.', 'Back up the song before you append to it, and build the programme after both appends.'],
+  solution: `cp fest/crew/Meher/song.txt "fest/mailbox/song original.txt"
+echo "Performed live" >> fest/crew/Meher/song.txt
+cd "fest/crew/Ananya Rao"
+mv -- -notes.txt script.txt
+echo "Reviewed by Ananya Rao" >> script.txt
+cd ../../..
+mkdir -p "fest/stage/night 1/speeches"
+cp "fest/crew/Ananya Rao/speech.txt" "fest/stage/night 1/speeches/Ananya Rao.txt"
+cp fest/crew/Kabir/speech.txt "fest/stage/night 1/speeches/Kabir.txt"
+cp fest/crew/Meher/speech.txt "fest/stage/night 1/speeches/Meher.txt"
+cp "fest/crew/Ishaan Dev/speech.txt" "fest/stage/night 1/speeches/Ishaan Dev.txt"
+cp fest/crew/Tara/speech.txt "fest/stage/night 1/speeches/Tara.txt"
+cat fest/crew/Tara/speech.txt fest/crew/Meher/speech.txt fest/crew/Kabir/speech.txt "fest/crew/Ishaan Dev/speech.txt" "fest/crew/Ananya Rao/speech.txt" fest/crew/Meher/song.txt "fest/crew/Ananya Rao/script.txt" > fest/stage/programme.txt
+mv "fest/crew/Ishaan Dev/.playlist" fest/stage/.ishaan_playlist
+mv fest/crew/Kabir/poster.png "fest/mailbox/kabir poster.png"
+rm fest/temp/*.old
+rm fest/temp/.cache.old
+mv fest/temp/notes.old.md fest/mailbox/
+rmdir fest/temp
+printf "FEST 2026\\nCREW 5\\nSTATUS PACKED\\n" > fest/mailbox/readme.txt
+rmdir fest/crew/Tara/old/scraps
+rmdir fest/crew/Tara/old
+touch fest/stage/.packed`
+});
+
+G.SAI_QUESTIONS = Q;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+(function () {
+'use strict';
+const { FS, Shell, HOME, modeStr, cmpC, runQuestion } = SAI;
+const QS = SAI_QUESTIONS;
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('sai-lab:' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem('sai-lab:' + k, JSON.stringify(v)); } catch (e) {} }
+};
+let solved = store.get('solved', {});
+let cur = null, filter = 'all', ptab = 'problem', otab = 'output';
+let last = null; // last run result
+let term = null; // {fs, sh, lines:[], hist:[], hi}
+const $ = id => document.getElementById(id);
+const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+/* ---------- sidebar ---------- */
+function renderList() {
+  const ul = $('qlist'); ul.innerHTML = '';
+  for (const diff of ['medium', 'hard']) {
+    const items = QS.filter(q => q.difficulty === diff && (filter === 'all' || filter === diff || (filter === 'todo' && !solved[q.id])));
+    if (!items.length) continue;
+    const g = document.createElement('li'); g.className = 'qgroup'; g.textContent = diff === 'medium' ? 'Medium' : 'Hard'; ul.appendChild(g);
+    for (const q of items) {
+      const li = document.createElement('li'); li.className = 'qitem';
+      li.innerHTML = `<button aria-current="${cur && cur.id === q.id}"><span class="tick">${solved[q.id] ? '✓' : ''}</span><span class="name">${esc(q.title)}</span><span class="pill ${q.difficulty}">${q.difficulty === 'medium' ? 'Medium' : 'Hard'}</span></button>`;
+      li.firstChild.onclick = () => select(q.id);
+      ul.appendChild(li);
+    }
+  }
+  const n = QS.filter(q => solved[q.id]).length;
+  $('progbar').style.width = (100 * n / QS.length) + '%';
+  $('proglabel').textContent = n + ' of ' + QS.length + ' solved';
+}
+$('filters').onclick = e => {
+  const b = e.target.closest('.chip'); if (!b) return;
+  filter = b.dataset.f;
+  for (const c of document.querySelectorAll('.chip')) c.setAttribute('aria-pressed', c === b);
+  renderList();
+};
+
+/* ---------- problem pane ---------- */
+function renderProblem() {
+  $('qtitle').textContent = cur.title;
+  $('qmeta').innerHTML = `<span class="pill ${cur.difficulty}">${cur.difficulty === 'medium' ? 'Medium' : 'Hard'}</span>` + cur.topics.map(t => `<span class="topic">${esc(t)}</span>`).join('') + (solved[cur.id] ? '<span class="topic" style="color:var(--pass);border-color:var(--pass)">Solved</span>' : '');
+  for (const t of document.querySelectorAll('[data-pt]')) t.setAttribute('aria-selected', t.dataset.pt === ptab);
+  const body = $('pbody');
+  if (ptab === 'problem') body.innerHTML = cur.statement + '<p style="color:var(--muted);font-size:12px;margin-top:22px">Your script starts in <code>' + HOME + (cur.cwd ? '/' + cur.cwd : '') + '</code> as user <code>student</code> (not root), with the structure above already created. Input/Output: NA. Grading checks the final state of the file system.</p>';
+  else if (ptab === 'hints') body.innerHTML = '<ol>' + cur.hints.map(h => '<li>' + h + '</li>').join('') + '</ol>';
+  else {
+    if (store.get('reveal:' + cur.id, false)) body.innerHTML = '<p style="color:var(--muted)">One valid solution. Others can pass too.</p><pre><code>' + esc(cur.solution) + '</code></pre><button class="btn" id="loadSol">Load into editor</button>';
+    else { body.innerHTML = '<div class="reveal"><p>Try it yourself first. The exam won\'t show you this.</p><button id="showSol">Reveal solution</button></div>'; }
+    const s = $('showSol'); if (s) s.onclick = () => { store.set('reveal:' + cur.id, true); renderProblem(); };
+    const l = $('loadSol'); if (l) l.onclick = () => { setCode(cur.solution); };
+  }
+}
+document.querySelector('.problem .tabs').onclick = e => { const t = e.target.closest('[data-pt]'); if (!t) return; ptab = t.dataset.pt; renderProblem(); };
+
+/* ---------- editor ---------- */
+const ta = $('code');
+function syncGutter() { const n = ta.value.split('\n').length; let s = ''; for (let i = 1; i <= n; i++) s += i + '\n'; $('gutter').textContent = s; $('gutter').scrollTop = ta.scrollTop; }
+function setCode(v) { ta.value = v; store.set('code:' + cur.id, v); syncGutter(); }
+ta.addEventListener('input', () => { store.set('code:' + cur.id, ta.value); syncGutter(); });
+ta.addEventListener('scroll', () => { $('gutter').scrollTop = ta.scrollTop; });
+ta.addEventListener('keydown', e => {
+  if (e.key === 'Tab') { e.preventDefault(); const s = ta.selectionStart; ta.setRangeText('  ', s, ta.selectionEnd, 'end'); ta.dispatchEvent(new Event('input')); }
+  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); e.shiftKey ? submit() : run(); }
+});
+$('resetCode').onclick = () => { if (!ta.value.trim() || confirm('Clear your script for this question?')) setCode('# your code goes here\n'); };
+
+/* ---------- running ---------- */
+function exec() {
+  const t0 = performance.now();
+  last = runQuestion(cur, ta.value);
+  last.ms = Math.round(performance.now() - t0);
+  return last;
+}
+function run() { exec(); last.submitted = false; showOut(last.out.length ? 'output' : 'files'); setStatus(''); }
+function submit() {
+  exec(); last.submitted = true;
+  const ok = last.results.every(r => r.pass);
+  if (ok && !solved[cur.id]) { solved[cur.id] = true; store.set('solved', solved); renderList(); renderProblem(); }
+  const n = last.results.filter(r => r.pass).length;
+  setStatus(ok ? 'Accepted · ' + n + '/' + last.results.length : 'Wrong answer · ' + n + '/' + last.results.length + ' passed', ok);
+  showOut('tests');
+}
+$('runBtn').onclick = run; $('submitBtn').onclick = submit;
+function setStatus(t, ok) { const s = $('status'); s.textContent = t; s.className = 'status' + (t ? ok ? ' pass' : ' fail' : ''); }
+
+/* ---------- output pane ---------- */
+function showOut(t) { otab = t; for (const b of document.querySelectorAll('[data-ot]')) b.setAttribute('aria-selected', b.dataset.ot === t); renderOut(); }
+document.querySelector('.otabs').onclick = e => { const t = e.target.closest('[data-ot]'); if (t) showOut(t.dataset.ot); };
+function renderOut() {
+  const p = $('opane');
+  if (otab === 'terminal') return renderTerm();
+  if (!last) { p.innerHTML = '<div class="empty">Write your script, then press <b>Run</b> to see the output and final files, or <b>Submit</b> to grade it. Use <b>Terminal</b> to explore the starting files one command at a time.</div>'; return; }
+  if (otab === 'output') {
+    const parts = last.out.filter(o => o.t !== 'clear').map(o => `<span class="${o.t === 'err' ? 'err' : ''}">${esc(o.s)}</span>`).join('');
+    p.innerHTML = '<pre class="console">' + (parts || '<span class="dim">(no output: graders here check files, not stdout)</span>') + '\n<span class="dim">— finished in ' + last.ms + ' ms · final directory: ' + esc(last.cwd) + '</span></pre>';
+  } else if (otab === 'tests') {
+    if (!last.submitted) { p.innerHTML = '<div class="empty">Press <b>Submit</b> to run the hidden checks.</div>'; return; }
+    p.innerHTML = '<ul class="results">' + last.results.map(r => `<li><span class="${r.pass ? 'ok' : 'no'}">${r.pass ? '✓' : '✗'}</span><span>${esc(r.desc)}</span></li>`).join('') + '</ul>';
+  } else if (otab === 'files') renderFiles(last.fs, p);
+}
+function renderFiles(fs, p) {
+  const root = fs.get(HOME, '/');
+  const rows = [];
+  const walk = (n, pre, path) => {
+    const ents = [...n.children.entries()].sort((a, b) => cmpC(a[0], b[0]));
+    ents.forEach(([k, c], i) => {
+      const lastE = i === ents.length - 1;
+      const pp = path + '/' + k;
+      rows.push({ text: pre + (lastE ? '└── ' : '├── '), name: k + (c.type === 'dir' ? '/' : ''), perm: modeStr(c) + ' ' + c.mode.toString(8).padStart(3, '0'), file: c.type === 'file' ? pp : null, node: c, git: k === '.git' });
+      if (c.type === 'dir' && k !== '.git') walk(c, pre + (lastE ? '    ' : '│   '), pp);
+    });
+  };
+  walk(root, '', '~');
+  p.innerHTML = '<div class="ftree">' + '<div class="row perm">~ (' + HOME + ') · click a file to preview it</div>' + rows.map((r, i) => `<div class="row${r.file ? ' file' : ''}" data-i="${i}">${esc(r.text)}${esc(r.name)}  <span class="perm">${r.perm}${r.git ? ' (git repo)' : ''}</span></div>`).join('') + '</div>';
+  p.querySelector('.ftree').onclick = e => {
+    const row = e.target.closest('.file'); if (!row) return;
+    const nx = row.nextElementSibling;
+    if (nx && nx.classList.contains('preview')) { nx.remove(); return; }
+    const r = rows[+row.dataset.i]; const d = document.createElement('div'); d.className = 'preview';
+    d.textContent = r.node.content === '' ? '(empty file)' : r.node.content; row.after(d);
+  };
+}
+
+/* ---------- interactive terminal ---------- */
+function newTerm() {
+  SAI.reset();
+  const fs = new FS(); cur.setup(fs);
+  term = { fs, sh: new Shell(fs, { cwd: HOME + (cur.cwd ? '/' + cur.cwd : ''), tty: true }), lines: [], hist: [], hi: 0, qid: cur.id };
+  term.lines.push({ c: 'dim', s: 'Sandbox shell for "' + cur.title + '". Commands run against a fresh copy of the starting files.\nType `help` for supported commands, `reset` to start over. Nothing here is graded.\n' });
+}
+function prompt() { const d = term.sh.cwd === HOME ? '~' : term.sh.cwd.startsWith(HOME + '/') ? '~' + term.sh.cwd.slice(HOME.length) : term.sh.cwd; return 'student@sai-lab:' + d + '$'; }
+function renderTerm() {
+  if (!term || term.qid !== cur.id) newTerm();
+  const p = $('opane');
+  p.innerHTML = '<div class="term" id="term">' + term.lines.map(l => `<div class="line ${l.c || ''}">${l.html || esc(l.s)}</div>`).join('') + `<div class="inrow"><span class="ps">${esc(prompt())}</span><input id="tin" autocomplete="off" spellcheck="false" aria-label="Terminal input"></div></div>`;
+  const inp = $('tin'); inp.focus(); p.scrollTop = p.scrollHeight;
+  $('term').onclick = () => inp.focus();
+  inp.onkeydown = e => {
+    if (e.key === 'Enter') {
+      const cmd = inp.value; term.lines.push({ html: `<span class="ps">${esc(prompt())}</span> ${esc(cmd)}` });
+      if (cmd.trim()) { term.hist.push(cmd); term.sh.history.push(cmd); }
+      term.hi = term.hist.length;
+      if (cmd.trim() === 'reset') { newTerm(); return renderTerm(); }
+      term.sh.out = []; term.sh.exited = false; term.sh.run(cmd);
+      for (const o of term.sh.out) { if (o.t === 'clear') { term.lines = []; continue; } term.lines.push({ c: o.t === 'err' ? 'err' : '', s: o.s.replace(/\n$/, '') }); }
+      renderTerm();
+    } else if (e.key === 'ArrowUp') { if (term.hi > 0) { inp.value = term.hist[--term.hi]; } e.preventDefault(); }
+    else if (e.key === 'ArrowDown') { if (term.hi < term.hist.length) { term.hi++; inp.value = term.hist[term.hi] || ''; } e.preventDefault(); }
+    else if (e.key === 'Tab') { e.preventDefault(); complete(inp); }
+    else if (e.key === 'l' && e.ctrlKey) { e.preventDefault(); term.lines = []; renderTerm(); }
+  };
+}
+function complete(inp) {
+  const v = inp.value; const m = /(?:^|\s)((?:[^\s"']|\\ )*)$/.exec(v); const word = m ? m[1] : '';
+  const raw = word.replace(/\\ /g, ' '); const slash = raw.lastIndexOf('/');
+  const dir = slash >= 0 ? raw.slice(0, slash + 1) : ''; const part = raw.slice(slash + 1);
+  const n = term.fs.get(dir || '.', term.sh.cwd);
+  if (!n || n.type !== 'dir') return;
+  const opts = [...n.children.keys()].filter(k => k.startsWith(part) && (part.startsWith('.') || !k.startsWith('.'))).sort(cmpC);
+  if (!opts.length) return;
+  let common = opts[0]; for (const o of opts) while (!o.startsWith(common)) common = common.slice(0, -1);
+  if (opts.length === 1) common += n.children.get(opts[0]).type === 'dir' ? '/' : ' ';
+  else if (common === part) { term.lines.push({ html: `<span class="ps">${esc(prompt())}</span> ${esc(v)}` }, { s: opts.join('  ') }); renderTerm(); $('tin').value = v; return; }
+  inp.value = v.slice(0, v.length - word.length) + (dir + common).replace(/ (?!$)/g, '\\ ');
+}
+
+/* ---------- select ---------- */
+function select(id) {
+  cur = QS.find(q => q.id === id) || QS[0];
+  store.set('current', cur.id);
+  ptab = 'problem'; last = null; setStatus('');
+  ta.value = store.get('code:' + cur.id, '# your code goes here\n'); syncGutter();
+  renderList(); renderProblem(); showOut(otab === 'terminal' ? 'terminal' : 'output');
+  document.querySelector('.problem').scrollTop = 0;
+}
+select(store.get('current', QS[0].id));
+})();
+</script>
+</body>
+</html>
