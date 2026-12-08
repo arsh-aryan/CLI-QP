@@ -34,7 +34,7 @@ Then open `CLI-QP/index.html` in your browser.
 | **Submit** (`⌘/Ctrl + Shift + Enter`) | Runs the hidden checks and shows which ones pass |
 | **Final files** | The file tree after your script ran, with permissions. Click a file to see its contents |
 | **Terminal** | A live shell on the starting files, for exploring one command at a time (`reset` to start over) |
-| **Hints / Solution** | Hints for each question, and a reference solution that stays hidden until you choose to reveal it |
+| **Hints / Solution** | Hints for each question. The reference solution unlocks after 3 submissions (or once you solve the question), and then you still choose whether to reveal it |
 
 Your code and solved questions are saved in your own browser, so each person's progress is separate.
 

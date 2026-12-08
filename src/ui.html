@@ -167,9 +167,10 @@ textarea#code { font: 13px/20px var(--mono); border: 0; outline: 0; resize: none
 'use strict';
 const { FS, Shell, HOME, modeStr, cmpC, runQuestion } = SAI;
 const QS = SAI_QUESTIONS;
+const memStore = {}; // used when the browser blocks localStorage
 const store = {
-  get(k, d) { try { const v = localStorage.getItem('sai-lab:' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
-  set(k, v) { try { localStorage.setItem('sai-lab:' + k, JSON.stringify(v)); } catch (e) {} }
+  get(k, d) { try { const v = localStorage.getItem('sai-lab:' + k); return v == null ? d : JSON.parse(v); } catch (e) { return k in memStore ? memStore[k] : d; } },
+  set(k, v) { try { localStorage.setItem('sai-lab:' + k, JSON.stringify(v)); } catch (e) { memStore[k] = v; } }
 };
 let solved = store.get('solved', {});
 let cur = null, filter = 'all', ptab = 'problem', otab = 'output';
@@ -213,7 +214,9 @@ function renderProblem() {
   if (ptab === 'problem') body.innerHTML = cur.statement + '<p style="color:var(--muted);font-size:12px;margin-top:22px">Your script starts in <code>' + HOME + (cur.cwd ? '/' + cur.cwd : '') + '</code> as user <code>student</code> (not root), with the structure above already created. Input/Output: NA. Grading checks the final state of the file system.</p>';
   else if (ptab === 'hints') body.innerHTML = '<ol>' + cur.hints.map(h => '<li>' + h + '</li>').join('') + '</ol>';
   else {
-    if (store.get('reveal:' + cur.id, false)) body.innerHTML = '<p style="color:var(--muted)">One valid solution. Others can pass too.</p><pre><code>' + esc(cur.solution) + '</code></pre><button class="btn" id="loadSol">Load into editor</button>';
+    const subs = store.get('subs:' + cur.id, 0);
+    if (subs < 3 && !solved[cur.id]) body.innerHTML = '<div class="reveal"><p>The solution unlocks after <b>3 submissions</b> (or once you solve it).</p><p>Submissions so far: <b>' + subs + ' / 3</b></p></div>';
+    else if (store.get('reveal:' + cur.id, false)) body.innerHTML = '<p style="color:var(--muted)">One valid solution. Others can pass too.</p><pre><code>' + esc(cur.solution) + '</code></pre><button class="btn" id="loadSol">Load into editor</button>';
     else { body.innerHTML = '<div class="reveal"><p>Try it yourself first. The exam won\'t show you this.</p><button id="showSol">Reveal solution</button></div>'; }
     const s = $('showSol'); if (s) s.onclick = () => { store.set('reveal:' + cur.id, true); renderProblem(); };
     const l = $('loadSol'); if (l) l.onclick = () => { setCode(cur.solution); };
@@ -243,6 +246,8 @@ function exec() {
 function run() { exec(); last.submitted = false; showOut(last.out.length ? 'output' : 'files'); setStatus(''); }
 function submit() {
   exec(); last.submitted = true;
+  store.set('subs:' + cur.id, store.get('subs:' + cur.id, 0) + 1);
+  if (ptab === 'solution') renderProblem();
   const ok = last.results.every(r => r.pass);
   if (ok && !solved[cur.id]) { solved[cur.id] = true; store.set('solved', solved); renderList(); renderProblem(); }
   const n = last.results.filter(r => r.pass).length;
