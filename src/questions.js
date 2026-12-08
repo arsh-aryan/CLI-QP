@@ -727,5 +727,364 @@ rmdir fest/crew/Tara/old
 touch fest/stage/.packed`
 });
 
+/* =================================== EXPERT =================================== */
+const { commitOn, branchFrom, syncWorktree, cloneInto } = G.SAI;
+const trimEq = (s, v) => s != null && s.trim() === v;
+const sigs = (H, pid) => H.fs.signals.filter(s => s.pid === pid).map(s => s.sig);
+
+Q.push({
+  id: 'runaway-server', title: 'Runaway Lab Server', difficulty: 'expert', topics: ['ps', 'pgrep', 'kill', 'kill -0', 'Signals'],
+  statement: `
+<p>The shared lab server is crawling. Someone left a <b>crypto-miner</b> running, and a shell script called <code>watchdog.sh</code> restarts it every time it dies. You are logged in as <code>student</code>. You can only signal your own processes; <code>root</code> processes are off limits.</p>
+<p>Use <code>ps</code>, <code>pgrep</code>, <code>pidof</code> and <code>kill</code> to investigate before you act. You don't know the PIDs in advance, so find them.</p>
+<p><b>Tasks</b> (work inside <code>~/lab</code>):</p>
+<ol>
+<li>Write the PID of the process using the <b>most CPU</b> into <code>top_pid.txt</code>. The file must contain only the number.</li>
+<li>Write the PIDs of <b>all</b> <code>nginx</code> processes into <code>nginx_pids.txt</code>, one per line, in ascending order.</li>
+<li>The nginx config was edited. Make nginx reload it by sending <code>SIGHUP</code> to the <b>master process only</b>, which is the oldest nginx process. The worker processes must keep running. (Workers exit when they receive HUP.)</li>
+<li>Stop the miner permanently:
+  <ul><li>First stop <code>watchdog.sh</code> gracefully with the default signal (<code>SIGTERM</code>). Do not use <code>-9</code> on it.</li>
+  <li>Then kill the miner. It ignores <code>SIGTERM</code> and <code>SIGINT</code>.</li></ul>
+  If you kill the miner while the watchdog is still alive, it comes back with a <b>new PID</b>.</li>
+<li>A backup (<code>rsync</code>, PID <code>2502</code>) must not be disturbed. Use <code>kill -0</code> to check whether it is alive, then write <code>alive</code> or <code>dead</code> into <code>backup_status.txt</code>.</li>
+<li>Leave <code>systemd</code>, <code>sshd</code>, <code>cron</code> and the <code>jupyter</code> notebook untouched.</li>
+</ol>
+<p class="note">Note: there is no <code>kill -p</code> in Bash. Bash reports <code>kill: p: invalid signal specification</code>. To find a PID, use <code>pgrep</code>, <code>pidof</code> or <code>ps</code>.</p>`,
+  setup(fs) {
+    fs.mkdirs('lab');
+    fs.put('lab/README', 'Lab server incident #42 - see tasks.\n');
+    fs.spawn({ pid: 1, user: 'root', comm: 'systemd', args: '/sbin/init splash', cpu: 0.1, mem: 0.3 });
+    fs.spawn({ pid: 640, user: 'root', comm: 'cron', args: '/usr/sbin/cron -f', cpu: 0.0 });
+    fs.spawn({ pid: 812, user: 'root', comm: 'sshd', args: 'sshd: /usr/sbin/sshd -D', cpu: 0.0 });
+    fs.spawn({ pid: 2210, comm: 'jupyter-lab', args: 'python3 -m jupyter lab --port 8888', cpu: 4.2, mem: 6.5, tty: 'pts/1' });
+    fs.spawn({ pid: 2502, comm: 'rsync', args: 'rsync -a /data/projects /backup/nightly', cpu: 3.1, mem: 0.8 });
+    fs.spawn({ pid: 2731, comm: 'watchdog.sh', args: 'bash watchdog.sh --restart cryptominer', cpu: 0.3, respawns: ['cryptominer'] });
+    fs.spawn({ pid: 2733, ppid: 2731, comm: 'cryptominer', args: './cryptominer --threads 8 --pool stratum.example', cpu: 97.4, mem: 12.1, stat: 'R', ignore: ['TERM', 'INT', 'HUP'] });
+    fs.spawn({ pid: 3001, comm: 'nginx', args: 'nginx: master process /usr/sbin/nginx', cpu: 0.2, onHUP: 'reload' });
+    fs.spawn({ pid: 3002, ppid: 3001, comm: 'nginx', args: 'nginx: worker process', cpu: 1.1 });
+    fs.spawn({ pid: 3003, ppid: 3001, comm: 'nginx', args: 'nginx: worker process', cpu: 0.9 });
+    fs.nextPid = 4200;
+  },
+  cwd: 'lab',
+  checks: [
+    ['top_pid.txt contains only the top-CPU PID (2733)', H => trimEq(H.read('lab/top_pid.txt'), '2733')],
+    ['nginx_pids.txt lists 3001, 3002, 3003 (ascending)', H => H.eqText(H.read('lab/nginx_pids.txt'), '3001\n3002\n3003')],
+    ['nginx master (3001) got SIGHUP and reloaded', H => (H.proc(3001) || {}).reloads === 1],
+    ['nginx workers 3002 and 3003 are still running (no HUP sent to them)', H => H.proc(3002) && H.proc(3003) && !sigs(H, 3002).length && !sigs(H, 3003).length],
+    ['watchdog.sh stopped with SIGTERM (not SIGKILL)', H => !H.alive('watchdog.sh') && sigs(H, 2731).includes('TERM') && !sigs(H, 2731).includes('KILL')],
+    ['No cryptominer process is left running', H => !H.alive('cryptominer')],
+    ['backup_status.txt says "alive"', H => trimEq(H.read('lab/backup_status.txt'), 'alive')],
+    ['rsync 2502 still running; it was only probed with kill -0 (no real signal)', H => !!H.proc(2502) && !sigs(H, 2502).length && H.usedCmd(/kill\s+-0\b/)],
+    ['systemd, cron, sshd and jupyter untouched', H => [1, 640, 812, 2210].every(p => H.proc(p) && !sigs(H, p).length)],
+  ],
+  hints: [
+    '<code>ps -eo pid= --sort=-%cpu | head -1</code> prints the PID with the highest CPU (the trailing <code>=</code> hides the header).',
+    '<code>pgrep nginx</code> prints PIDs in ascending order. <code>pgrep -o nginx</code> gives the oldest one, which is the master.',
+    '<code>killall -HUP nginx</code> also hits the workers, so they would exit.',
+    'Order matters: TERM the supervisor first (<code>pkill -f watchdog.sh</code>), then <code>pkill -9 cryptominer</code>.',
+    '<code>kill -0 PID</code> sends no signal. Its exit status tells you whether the process exists and you may signal it.',
+  ],
+  solution: `ps aux --sort=-%cpu | head -5
+ps -eo pid= --sort=-%cpu | head -1 | tr -d ' ' > top_pid.txt
+pgrep nginx > nginx_pids.txt
+kill -HUP $(pgrep -o nginx)
+pkill -f watchdog.sh
+pkill -9 cryptominer
+kill -0 2502 && echo alive > backup_status.txt || echo dead > backup_status.txt
+ps -ef`
+});
+
+Q.push({
+  id: 'night-shift-jobs', title: 'Night Shift Job Control', difficulty: 'expert', topics: ['&', '$!', 'jobs', 'kill %n', 'SIGSTOP', 'ps -o'],
+  statement: `
+<p>You're on night shift. Three long tasks must run in the <b>background</b> of your shell while you keep working. In this simulator, <code>sleep N</code> stands in for each task.</p>
+<p><b>Tasks</b> (work inside <code>~/night</code>, where <code>nightly/</code> already exists):</p>
+<ol>
+<li>Start these three background jobs <b>in this order</b>:
+  <ul><li>job 1, backup: <code>sleep 600</code></li><li>job 2, report: <code>sleep 900</code></li><li>job 3, cleanup: <code>sleep 1200</code></li></ul>
+  Right after starting each one, save its PID into <code>nightly/backup.pid</code>, <code>nightly/report.pid</code> and <code>nightly/cleanup.pid</code>. (Bash keeps the PID of the last background job in a special variable.)</li>
+<li>Save the output of <code>jobs -l</code> into <code>nightly/jobs.txt</code> while all three are still running.</li>
+<li>The report is not needed tonight. Terminate it <b>by its job number</b> (not its PID).</li>
+<li>Pause the cleanup job with <code>SIGSTOP</code>. Don't kill it, because it resumes after midnight.</li>
+<li>Use <code>ps</code> to print <b>only the state code</b> of the cleanup process (no header) into <code>nightly/cleanup_state.txt</code>.</li>
+<li>The backup job must still be running at the end.</li>
+</ol>`,
+  setup(fs) { fs.mkdirs('night/nightly'); fs.spawn({ pid: 1, user: 'root', comm: 'systemd', args: '/sbin/init' }); fs.nextPid = 5100; },
+  cwd: 'night',
+  checks: [
+    ['backup.pid holds the PID of the running "sleep 600"', H => { const p = H.proc(+(H.read('night/nightly/backup.pid') || '').trim()); return !!p && p.args === 'sleep 600' && p.stat[0] === 'S'; }],
+    ['report.pid holds the PID of "sleep 900", which was terminated', H => { const pid = +(H.read('night/nightly/report.pid') || '').trim(); return pid > 0 && !H.proc(pid) && sigs(H, pid).includes('TERM') && !H.fs.procs.some(p => p.args === 'sleep 900'); }],
+    ['cleanup.pid holds the PID of "sleep 1200", which is stopped (T)', H => { const p = H.proc(+(H.read('night/nightly/cleanup.pid') || '').trim()); return !!p && p.args === 'sleep 1200' && p.stat === 'T'; }],
+    ['jobs.txt shows all three jobs Running with their PIDs', H => { const t = H.read('night/nightly/jobs.txt') || ''; const l = H.lines(t); return l.length === 3 && ['600', '900', '1200'].every((s, i) => new RegExp('^\\[' + (i + 1) + '\\][+-]?\\s+\\d+\\s+Running\\s+sleep ' + s).test(l[i] || '')) && ['backup', 'report', 'cleanup'].every(n => t.includes((H.read('night/nightly/' + n + '.pid') || 'x').trim())); }],
+    ['Report was killed by job number (kill %2)', H => H.usedCmd(/kill\s+(-\w+\s+)?%2\b/)],
+    ['cleanup_state.txt contains just "T"', H => trimEq(H.read('night/nightly/cleanup_state.txt'), 'T')],
+  ],
+  hints: [
+    '<code>$!</code> expands to the PID of the most recent background job: <code>sleep 600 &amp;</code> then <code>echo $! &gt; nightly/backup.pid</code>.',
+    '<code>jobs -l</code> adds the PID column. Job specs look like <code>%1</code>, <code>%2</code>, <code>%+</code>.',
+    '<code>kill -STOP</code> (signal 19) pauses a process and <code>kill -CONT</code> resumes it. A stopped process shows state <code>T</code>.',
+    '<code>ps -o stat= -p PID</code> prints only the STAT column with no header.',
+  ],
+  solution: `sleep 600 &
+echo $! > nightly/backup.pid
+sleep 900 &
+echo $! > nightly/report.pid
+sleep 1200 &
+echo $! > nightly/cleanup.pid
+jobs -l > nightly/jobs.txt
+kill %2
+kill -STOP $(cat nightly/cleanup.pid)
+ps -o stat= -p $(cat nightly/cleanup.pid) > nightly/cleanup_state.txt
+jobs`
+});
+
+const PORTAL = 'https://github.com/nst-devs/campus-portal.git';
+const CFG_BASE = 'module.exports = {\n  port: 8080,\n  theme: "light",\n  maxUsers: 200,\n};\n';
+const CFG_FEAT = 'module.exports = {\n  port: 8080,\n  theme: "dark",\n  maxUsers: 200,\n  sessionTimeout: 30,\n};\n';
+const CFG_MAIN = 'module.exports = {\n  port: 3000,\n  theme: "light",\n  maxUsers: 500,\n};\n';
+const CFG_DONE = 'module.exports = {\n  port: 3000,\n  theme: "dark",\n  maxUsers: 500,\n  sessionTimeout: 30,\n};\n';
+Q.push({
+  id: 'rebase-login', title: 'Rebase the Login Feature', difficulty: 'expert', topics: ['git rebase', 'Conflicts', '--force-with-lease', 'Fast-forward merge'],
+  statement: `
+<p>You've been building the login page on <code>feature/login</code> in <code>~/campus-portal</code>. The branch is already pushed to <code>origin</code>. Meanwhile a teammate pushed a commit to <code>main</code> that changes the same lines of <code>config.js</code>.</p>
+<p>The team wants a <b>linear history</b>, so rebase your work instead of merging.</p>
+<ol>
+<li>Bring your local <code>main</code> up to date with the remote.</li>
+<li>Rebase <code>feature/login</code> onto the updated <code>main</code>.</li>
+<li>The rebase stops with a conflict in <code>config.js</code>. Resolve it so the file is exactly:
+<pre>${CFG_DONE.replace(/</g, '&lt;')}</pre>
+Then continue the rebase.</li>
+<li>Push the rebased branch. A plain push is rejected because the history was rewritten. Overwrite the remote branch <b>safely</b>: use <code>--force-with-lease</code>, not <code>--force</code>.</li>
+<li>Merge <code>feature/login</code> into <code>main</code>. It must be a <b>fast-forward</b> with no merge commit. Push <code>main</code>.</li>
+<li>Delete <code>feature/login</code> both locally and on the remote.</li>
+<li>Save <code>git log --oneline --graph --all</code> to <code>~/graph.txt</code>.</li>
+</ol>`,
+  setup(fs) {
+    const R = makeRemote(fs, PORTAL, [{ msg: 'Initial commit', files: { 'config.js': CFG_BASE, 'README.md': '# Campus Portal\n', 'app.js': 'require("./config");\n' } }]);
+    branchFrom(R, 'feature/login', 'main');
+    commitOn(R, 'feature/login', { 'login.js': 'function login(user, pass) {\n  return auth(user, pass);\n}\n' }, 'Add login page', 'Student <student@nst.edu>');
+    commitOn(R, 'feature/login', { 'config.js': CFG_FEAT }, 'Login: dark theme and session timeout', 'Student <student@nst.edu>');
+    const repo = cloneInto(fs, 'campus-portal', PORTAL);
+    repo.branches['feature/login'] = R.branches['feature/login']; repo.upstream['feature/login'] = 'origin/feature/login';
+    repo.branch = 'feature/login'; repo.head = R.branches['feature/login']; syncWorktree(fs, 'campus-portal', repo);
+    addRemoteCommit(R, { 'config.js': CFG_MAIN }, 'Move server to port 3000 and raise maxUsers', 'Riya <riya@nst.dev>');
+  },
+  checks: [
+    ['Remote main has config.js resolved exactly as required', H => H.tree(H.remote(PORTAL)).get('config.js') === CFG_DONE],
+    ["Remote main contains login.js and the teammate's commit", H => { const c = H.chain(H.remote(PORTAL)); return H.tree(H.remote(PORTAL)).has('login.js') && c.some(x => x.msg === 'Move server to port 3000 and raise maxUsers'); }],
+    ['History on main is linear: Initial, teammate, then your 2 commits on top', H => { const c = H.chain(H.remote(PORTAL)); return c.length === 4 && c.every(x => x.parents.length <= 1) && c.map(x => x.msg).join('|') === 'Login: dark theme and session timeout|Add login page|Move server to port 3000 and raise maxUsers|Initial commit'; }],
+    ['No commit on main contains conflict markers', H => H.chain(H.remote(PORTAL)).every(c => [...c.tree.values()].every(v => !/^(<{7}|={7}|>{7})/m.test(v)))],
+    ['Rebased branch was pushed with --force-with-lease (never plain --force)', H => (H.remote(PORTAL).pushLog || []).some(p => p.branch === 'feature/login' && p.lease) && !H.usedCmd(/git\s+push\b[^\n]*(\s-f\b|--force(?!-with-lease))/)],
+    ['feature/login deleted locally and on the remote', H => H.repo('campus-portal').branches['feature/login'] === undefined && H.remote(PORTAL).branches['feature/login'] === undefined],
+    ['Local main equals origin/main and the working tree is clean', H => { const r = H.repo('campus-portal'); return r.branch === 'main' && r.head === H.remote(PORTAL).head && H.read('campus-portal/config.js') === CFG_DONE && !r.rebase; }],
+    ['graph.txt shows the 4 commits', H => (H.lines(H.read('graph.txt')) || []).filter(l => /^\* [0-9a-f]{7}/.test(l)).length === 4],
+  ],
+  hints: [
+    '<code>git switch main</code> then <code>git pull</code>, then <code>git switch feature/login</code> and <code>git rebase main</code>.',
+    'During a rebase, <code>HEAD</code> in the conflict markers is the branch you are rebasing <i>onto</i> (main). The other side is your commit.',
+    'Write the final file content, <code>git add config.js</code>, then <code>git rebase --continue</code>. Don\'t run <code>git commit</code> during a rebase.',
+    '<code>--force-with-lease</code> refuses to overwrite the remote if someone pushed there since your last fetch. That makes it the safe way to force-push.',
+    'After the rebase, <code>git merge feature/login</code> on main is a fast-forward. Delete the remote branch with <code>git push origin --delete feature/login</code>.',
+  ],
+  solution: `cd campus-portal
+git status
+git switch main
+git pull
+git switch feature/login
+git rebase main
+git status
+cat > config.js << 'EOF'
+module.exports = {
+  port: 3000,
+  theme: "dark",
+  maxUsers: 500,
+  sessionTimeout: 30,
+};
+EOF
+git add config.js
+git rebase --continue
+git push --force-with-lease
+git switch main
+git merge feature/login
+git push
+git branch -d feature/login
+git push origin --delete feature/login
+git log --oneline --graph --all > ~/graph.txt`
+});
+
+const MENU0 = 'Masala Dosa 60\nSamosa (2 pcs) 15\nFilter Coffee 25\n';
+const MENU_UPD = 'Masala Dosa 60\nSamosa (2 pcs) 20\nFilter Coffee 25\nPaneer Roll 70\n';
+const MENU_FIX = 'Masala Dosa 60\nSamosa (2 pcs) 18\nFilter Coffee 25\n';
+const MENU_DONE = 'Masala Dosa 60\nSamosa (2 pcs) 18\nFilter Coffee 25\nPaneer Roll 70\n';
+Q.push({
+  id: 'canteen-merge', title: 'Hotfix Merge Conflict', difficulty: 'expert', topics: ['git merge', 'Fast-forward', 'Merge conflicts', 'git branch -d/-D'],
+  statement: `
+<p>The canteen app in <code>~/canteen-app</code> is on <code>main</code> and has three other branches:</p>
+<ul>
+<li><code>menu-update</code>: adds <i>Paneer Roll</i> and raises the Samosa price to 20.</li>
+<li><code>hotfix/price</code>: the manager's correction. Samosa must cost <b>18</b>.</li>
+<li><code>experiment/combo</code>: an abandoned idea that was never merged.</li>
+</ul>
+<ol>
+<li>Merge <code>menu-update</code> into <code>main</code> as a <b>fast-forward</b>, with no merge commit.</li>
+<li>Merge <code>hotfix/price</code> into <code>main</code>. It conflicts in <code>menu.txt</code>. Resolve it so the file is exactly:
+<pre>${MENU_DONE}</pre>
+Commit the merge with the message <code>Merge hotfix/price</code>.</li>
+<li>Delete <code>menu-update</code> and <code>hotfix/price</code> with the <b>safe</b> delete (<code>-d</code>).</li>
+<li>Delete <code>experiment/combo</code>. Notice what <code>-d</code> says first, then force it.</li>
+<li>Save the output of <code>git branch</code> to <code>~/branches.txt</code>.</li>
+</ol>`,
+  setup(fs) {
+    const repo = makeLocalRepo(fs, 'canteen-app', [{ msg: 'Initial menu', files: { 'menu.txt': MENU0, 'README.md': '# Canteen\n' }, author: 'Manager <mgr@canteen.dev>' }]);
+    branchFrom(repo, 'menu-update', 'main'); branchFrom(repo, 'hotfix/price', 'main'); branchFrom(repo, 'experiment/combo', 'main');
+    commitOn(repo, 'menu-update', { 'menu.txt': MENU_UPD }, 'Add Paneer Roll, update Samosa price', 'Arjun <arjun@canteen.dev>');
+    commitOn(repo, 'hotfix/price', { 'menu.txt': MENU_FIX }, 'Hotfix: Samosa price is 18', 'Manager <mgr@canteen.dev>');
+    commitOn(repo, 'experiment/combo', { 'combo.txt': 'Dosa + Coffee combo 75\n' }, 'Try combo offers', 'Arjun <arjun@canteen.dev>');
+    syncWorktree(fs, 'canteen-app', repo);
+  },
+  checks: [
+    ['menu.txt on main is exactly the resolved menu', H => H.tree(H.repo('canteen-app')).get('menu.txt') === MENU_DONE && H.read('canteen-app/menu.txt') === MENU_DONE],
+    ['Tip of main is a merge commit "Merge hotfix/price" with 2 parents', H => { const r = H.repo('canteen-app'); const c = r.commits[r.branches.main]; return c && c.msg === 'Merge hotfix/price' && c.parents.length === 2 && r.commits[c.parents[1]].msg === 'Hotfix: Samosa price is 18'; }],
+    ['menu-update was fast-forwarded (its commit is the first parent, no extra merge commit)', H => { const r = H.repo('canteen-app'); const c = r.commits[r.branches.main]; const p = c && r.commits[c.parents[0]]; return !!p && p.msg === 'Add Paneer Roll, update Samosa price' && Object.values(r.commits).filter(x => x.parents.length > 1).length === 1; }],
+    ['No conflict markers committed', H => !/^(<{7}|={7}|>{7})/m.test(H.tree(H.repo('canteen-app')).get('menu.txt') || '')],
+    ['Only main is left; combo.txt never reached main', H => { const r = H.repo('canteen-app'); return Object.keys(r.branches).join() === 'main' && !H.tree(r).has('combo.txt'); }],
+    ['Merged branches were deleted with -d; experiment/combo needed -D', H => H.usedCmd(/branch\s+-d\b[^\n]*menu-update/) && H.usedCmd(/branch\s+-d\b[^\n]*hotfix\/price/) && H.usedCmd(/branch\s+-D\s+experiment\/combo/)],
+    ['branches.txt shows "* main"', H => H.eqText(H.read('branches.txt'), '* main')],
+  ],
+  hints: [
+    'Since main hasn\'t moved since <code>menu-update</code> branched, <code>git merge menu-update</code> is a fast-forward. Don\'t add <code>--no-ff</code>.',
+    'Look at the markers: <code>&lt;&lt;&lt;&lt;&lt;&lt;&lt; HEAD</code> is main, and after <code>=======</code> comes hotfix/price.',
+    'After fixing the file: <code>git add menu.txt</code> and <code>git commit -m "Merge hotfix/price"</code>.',
+    '<code>git branch -d experiment/combo</code> fails with "not fully merged". <code>-D</code> forces it.',
+  ],
+  solution: `cd canteen-app
+git branch -v
+git merge menu-update
+git merge hotfix/price
+cat menu.txt
+printf 'Masala Dosa 60\\nSamosa (2 pcs) 18\\nFilter Coffee 25\\nPaneer Roll 70\\n' > menu.txt
+git add menu.txt
+git commit -m "Merge hotfix/price"
+git branch -d menu-update hotfix/price
+git branch -d experiment/combo
+git branch -D experiment/combo
+git branch > ~/branches.txt
+git log --oneline --graph --all`
+});
+
+const WW = ['webroot/assets', 'webroot/assets/logo.png', 'webroot/index.html', 'webroot/scripts/backup.sh', 'webroot/uploads', 'webroot/uploads/empty1.tmp'];
+Q.push({
+  id: 'security-sweep', title: 'Security Sweep with find', difficulty: 'expert', topics: ['find -perm', 'find -exec', 'find -empty', 'umask'],
+  statement: `
+<p>An audit found that <code>~/webroot</code> has dangerous permissions. Fix everything with <code>find</code> and <b>don't</b> fix files one by one. Run all commands from your home directory.</p>
+<pre>webroot/
+├── index.html
+├── about.html
+├── assets/     (logo.png, style.css, .keep)
+├── scripts/    (deploy.sh, backup.sh, notes.txt)
+├── uploads/    (empty1.tmp, photo.jpg, draft.txt)
+└── logs/       (access.log, error.log)</pre>
+<ol>
+<li>Save the list of everything (files <b>and</b> directories) under <code>webroot</code> that is <b>world-writable</b> into <code>~/ww_files.txt</code>. Use paths as <code>find webroot …</code> prints them, sorted.</li>
+<li>Remove world-write permission from every <b>regular file</b>, using <code>find … -exec</code>.</li>
+<li>Set every directory, including <code>webroot</code> itself, to <code>750</code>.</li>
+<li>Delete every <b>empty regular file</b> except files named <code>.keep</code>, which mark folders that must stay in git.</li>
+<li>Make every <code>*.sh</code> script executable by its owner (<code>u+x</code>). Keep the other bits as they are.</li>
+<li>Set your <code>umask</code> so that new directories come out <code>750</code> and new files <code>640</code>. Then create <code>webroot/reports/</code> and <code>webroot/reports/audit.txt</code> containing <code>sweep complete</code>. Don't run <code>chmod</code> on them.</li>
+</ol>`,
+  setup(fs) {
+    fs.mkdirs('webroot', 0o755);
+    fs.put('webroot/index.html', '<h1>NST Webroot</h1>\n', 0o666);
+    fs.put('webroot/about.html', '<p>About us</p>\n', 0o644);
+    fs.mkdirs('webroot/assets', 0o777);
+    fs.put('webroot/assets/logo.png', 'PNG-DATA\n', 0o646); fs.put('webroot/assets/style.css', 'body{margin:0}\n', 0o644); fs.put('webroot/assets/.keep', '', 0o644);
+    fs.mkdirs('webroot/scripts', 0o755);
+    fs.put('webroot/scripts/deploy.sh', '#!/bin/bash\necho deploying\n', 0o644); fs.put('webroot/scripts/backup.sh', '#!/bin/bash\necho backup\n', 0o666); fs.put('webroot/scripts/notes.txt', 'rotate keys monthly\n', 0o644);
+    fs.mkdirs('webroot/uploads', 0o777);
+    fs.put('webroot/uploads/empty1.tmp', '', 0o666); fs.put('webroot/uploads/photo.jpg', 'JPEG\n', 0o644); fs.put('webroot/uploads/draft.txt', '', 0o644);
+    fs.mkdirs('webroot/logs', 0o755);
+    fs.put('webroot/logs/access.log', 'GET / 200\n', 0o644); fs.put('webroot/logs/error.log', '', 0o600);
+  },
+  checks: [
+    ['ww_files.txt lists the 6 world-writable paths, sorted', H => H.eqText(H.read('ww_files.txt'), WW.join('\n'))],
+    ['No file or directory under webroot is world-writable', H => ['webroot', ...H.walk('webroot').map(p => 'webroot/' + p)].every(p => (H.mode(p) & 0o002) === 0)],
+    ['Every directory is 750 (including webroot and reports)', H => ['webroot', ...H.walk('webroot').map(p => 'webroot/' + p)].filter(p => H.isDir(p)).every(p => H.mode(p) === 0o750)],
+    ['Empty files deleted (empty1.tmp, draft.txt, error.log); assets/.keep kept', H => !H.exists('webroot/uploads/empty1.tmp') && !H.exists('webroot/uploads/draft.txt') && !H.exists('webroot/logs/error.log') && H.isFile('webroot/assets/.keep')],
+    ['Scripts: deploy.sh is 744, backup.sh is 764', H => H.mode('webroot/scripts/deploy.sh') === 0o744 && H.mode('webroot/scripts/backup.sh') === 0o764],
+    ['Other files keep their bits minus o+w (index 664, logo 644, notes 644)', H => H.mode('webroot/index.html') === 0o664 && H.mode('webroot/assets/logo.png') === 0o644 && H.mode('webroot/scripts/notes.txt') === 0o644 && H.read('webroot/index.html') === H.orig('webroot/index.html')],
+    ['reports/audit.txt is 640 and says "sweep complete", created via umask 027 (no chmod)', H => H.mode('webroot/reports/audit.txt') === 0o640 && trimEq(H.read('webroot/reports/audit.txt'), 'sweep complete') && H.usedCmd(/umask\s+0?027\b/) && !H.usedCmd(/chmod[^\n]*reports/)],
+    ['Used find -exec for the permission fixes', H => H.usedCmd(/find[^\n]*-exec\s+chmod/)],
+  ],
+  hints: [
+    '<code>find webroot -perm -o=w</code> (or <code>-perm -002</code>) matches anything with the "others write" bit. Pipe it to <code>sort</code>.',
+    '<code>find webroot -type f -exec chmod o-w {} \\;</code>, and <code>-type d</code> for directories.',
+    'Combine tests with <code>!</code>: <code>find webroot -type f -empty ! -name .keep -delete</code>.',
+    'umask removes bits: files start at 666 and dirs at 777. <code>umask 027</code> gives 640 and 750.',
+  ],
+  solution: `find webroot -perm -o=w | sort > ww_files.txt
+find webroot -type f -perm -o=w -exec chmod o-w {} \\;
+find webroot -type d -exec chmod 750 {} \\;
+find webroot -type f -empty ! -name .keep -delete
+find webroot -type f -name '*.sh' -exec chmod u+x {} \\;
+umask 027
+mkdir webroot/reports
+echo "sweep complete" > webroot/reports/audit.txt
+ls -lR webroot`
+});
+
+const LOGROWS = [
+  ['10.0.0.5', '-', 'GET', '/index.html', 200, 5120], ['10.0.0.9', 'asha', 'GET', '/login', 200, 2048], ['10.0.0.5', '-', 'GET', '/missing.png', 404, 512],
+  ['192.168.1.20', 'rohan', 'POST', '/api/upload', 201, 128], ['10.0.0.5', '-', 'GET', '/about.html', 200, 3072], ['172.16.0.3', '-', 'GET', '/admin', 403, 256],
+  ['10.0.0.9', 'asha', 'GET', '/dashboard', 200, 8192], ['10.0.0.5', '-', 'GET', '/old-page', 404, 512], ['192.168.1.20', 'rohan', 'GET', '/api/files', 200, 1024],
+  ['10.0.0.12', 'meera', 'GET', '/index.html', 200, 5120], ['10.0.0.5', '-', 'GET', '/missing.png', 404, 512], ['10.0.0.9', 'asha', 'GET', '/api/stats', 500, 64],
+  ['192.168.1.20', 'rohan', 'GET', '/favicon.ico', 404, 128], ['10.0.0.5', '-', 'GET', '/index.html', 304, 0], ['172.16.0.3', '-', 'GET', '/.env', 404, 256],
+  ['10.0.0.9', 'kabir', 'GET', '/reports', 200, 4096], ['10.0.0.12', 'meera', 'POST', '/logout', 302, 0], ['192.168.1.20', 'rohan', 'GET', '/api/files', 200, 1024],
+  ['10.0.0.5', '-', 'GET', '/contact.html', 200, 2560], ['10.0.0.9', 'asha', 'GET', '/dashboard', 200, 8192],
+];
+const LOGTEXT = LOGROWS.map((r, i) => `${r[0]} - ${r[1]} [07/Dec/2026:10:${String(i * 2).padStart(2, '0')}:0${i % 10} +0530] "${r[2]} ${r[3]} HTTP/1.1" ${r[4]} ${r[5]}`).join('\n') + '\n';
+const uniqSorted = a => [...new Set(a)].sort((x, y) => x < y ? -1 : x > y ? 1 : 0);
+const norm = s => (s || '').trim().split('\n').map(l => l.trim().split(/\s+/).join(' ')).join('\n');
+Q.push({
+  id: 'log-forensics', title: 'Log Forensics with awk', difficulty: 'expert', topics: ['awk', 'sort -k', 'uniq -c', 'Pipelines'],
+  statement: `
+<p>The campus web server was probed last night. Use <code>~/logs/access.log</code> to build a short incident report. Each line looks like this:</p>
+<pre>10.0.0.9 - asha [07/Dec/2026:10:02:01 +0530] "GET /login HTTP/1.1" 200 2048
+ $1      $2 $3   $4                    $5     $6   $7     $8       $9  $10</pre>
+<p>Field 3 is the logged-in user (<code>-</code> means anonymous), <code>$9</code> is the HTTP status and <code>$10</code> the response size in bytes. Write every answer into <code>~/report/</code>, which you need to create:</p>
+<ol>
+<li><code>total_requests.txt</code>: the number of requests, as a bare number only.</li>
+<li><code>errors_404.txt</code>: every <b>distinct</b> path that returned <code>404</code>, sorted.</li>
+<li><code>top_ips.txt</code>: the 3 busiest IPs as <code>COUNT IP</code> lines, busiest first. (Extra spaces are fine.)</li>
+<li><code>users.txt</code>: the distinct logged-in users, sorted, without <code>-</code>.</li>
+<li><code>bytes_200.txt</code>: the total bytes sent by <code>200</code> responses.</li>
+<li><code>status_counts.txt</code>: one <code>STATUS COUNT</code> line per status code, sorted by status ascending.</li>
+</ol>`,
+  setup(fs) { fs.put('logs/access.log', LOGTEXT); },
+  checks: [
+    ['total_requests.txt = 20', H => trimEq(H.read('report/total_requests.txt'), String(LOGROWS.length))],
+    ['errors_404.txt has the distinct 404 paths, sorted', H => H.eqText(H.read('report/errors_404.txt'), uniqSorted(LOGROWS.filter(r => r[4] === 404).map(r => r[3])).join('\n'))],
+    ['top_ips.txt has the top 3 "COUNT IP" lines', H => { const c = {}; LOGROWS.forEach(r => c[r[0]] = (c[r[0]] || 0) + 1); const exp = Object.entries(c).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([ip, n]) => n + ' ' + ip).join('\n'); return norm(H.read('report/top_ips.txt')) === exp; }],
+    ['users.txt lists asha, kabir, meera, rohan', H => H.eqText(H.read('report/users.txt'), uniqSorted(LOGROWS.map(r => r[1]).filter(u => u !== '-')).join('\n'))],
+    ['bytes_200.txt has the correct sum', H => trimEq(H.read('report/bytes_200.txt'), String(LOGROWS.filter(r => r[4] === 200).reduce((s, r) => s + r[5], 0)))],
+    ['status_counts.txt has every status with its count, ascending', H => { const c = {}; LOGROWS.forEach(r => c[r[4]] = (c[r[4]] || 0) + 1); return norm(H.read('report/status_counts.txt')) === Object.keys(c).map(Number).sort((a, b) => a - b).map(s => s + ' ' + c[s]).join('\n'); }],
+    ['access.log is unchanged', H => H.same('logs/access.log')],
+  ],
+  hints: [
+    '<code>wc -l &lt; file</code> prints only the number, while <code>wc -l file</code> also prints the name.',
+    '<code>awk \'$9 == 404 {print $7}\' logs/access.log | sort -u</code>',
+    '<code>awk \'{print $1}\' … | sort | uniq -c | sort -rn | head -3</code>',
+    'Sum with awk: <code>awk \'$9 == 200 {s += $10} END {print s}\'</code>',
+    'Count per key with an array: <code>awk \'{c[$9]++} END {for (s in c) print s, c[s]}\' | sort -n</code>',
+  ],
+  solution: `mkdir report
+wc -l < logs/access.log > report/total_requests.txt
+awk '$9 == 404 {print $7}' logs/access.log | sort -u > report/errors_404.txt
+awk '{print $1}' logs/access.log | sort | uniq -c | sort -rn | head -3 > report/top_ips.txt
+awk '$3 != "-" {print $3}' logs/access.log | sort -u > report/users.txt
+awk '$9 == 200 {s += $10} END {print s}' logs/access.log > report/bytes_200.txt
+awk '{c[$9]++} END {for (s in c) print s, c[s]}' logs/access.log | sort -n > report/status_counts.txt
+head -n 50 report/*`
+});
+
 G.SAI_QUESTIONS = Q;
 })(typeof window !== 'undefined' ? window : globalThis);

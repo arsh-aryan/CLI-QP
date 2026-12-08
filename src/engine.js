@@ -22,22 +22,36 @@ function cloneNode(n) {
 }
 function cloneRepo(r) {
   return { commits: Object.assign({}, r.commits), head: r.head, index: new Map(r.index),
-    remotes: Object.assign({}, r.remotes), remoteRef: r.remoteRef };
+    remotes: Object.assign({}, r.remotes), remoteRef: r.remoteRef,
+    branches: Object.assign({}, r.branches), branch: r.branch, remoteRefs: Object.assign({}, r.remoteRefs),
+    upstream: Object.assign({}, r.upstream), unmerged: new Set(r.unmerged || []),
+    merge: r.merge ? Object.assign({}, r.merge) : null,
+    rebase: r.rebase ? Object.assign({}, r.rebase, { todo: r.rebase.todo.slice() }) : null,
+    stash: (r.stash || []).slice(), prevBranch: r.prevBranch, origHead: r.origHead };
 }
 
 class FS {
   constructor() {
     this.root = new Node('dir', 0o755);
     this.remotes = {};
+    this.procs = []; this.nextPid = 4200; this.signals = [];
     this.mkdirs('/home/student'); this.mkdirs('/tmp').mode = 0o777;
     this.mkdirs('/usr/bin'); this.mkdirs('/dev');
   }
   clone() {
     const f = Object.create(FS.prototype); f.root = cloneNode(this.root); f.remotes = {};
     for (const [u, r] of Object.entries(this.remotes))
-      f.remotes[u] = { commits: Object.assign({}, r.commits), head: r.head, onClone: r.onClone, cloned: r.cloned };
+      f.remotes[u] = { commits: Object.assign({}, r.commits), head: r.head, branches: Object.assign({}, r.branches), onClone: r.onClone, cloned: r.cloned, pushLog: (r.pushLog || []).slice() };
+    f.procs = (this.procs || []).map(p => Object.assign({}, p, { ignore: (p.ignore || []).slice() }));
+    f.nextPid = this.nextPid || 4200; f.signals = (this.signals || []).slice();
     return f;
   }
+  spawn(p) {
+    const proc = Object.assign({ pid: this.nextPid++, ppid: 1, user: 'student', stat: 'S', cpu: 0, mem: 0.1, tty: '?', ignore: [], start: '09:12' }, p);
+    if (!proc.args) proc.args = proc.comm;
+    this.procs.push(proc); this.procs.sort((a, b) => a.pid - b.pid); return proc;
+  }
+  proc(pid) { return this.procs.find(p => p.pid === pid) || null; }
   static parts(path, cwd) {
     if (path === '~' || path.startsWith('~/')) path = HOME + path.slice(1);
     const out = path.startsWith('/') ? [] : (cwd || '/').split('/').filter(Boolean);
@@ -193,7 +207,7 @@ function parse(toks) {
     if (t.word) { cmd.words.push(t.word); i++; continue; }
     const op = t.op;
     if (op === '|') { endCmd(); i++; continue; }
-    if (op === ';' || op === '\n' || op === '&&' || op === '||' || op === '&') { endPipe(op === '\n' || op === '&' ? ';' : op); i++; continue; }
+    if (op === ';' || op === '\n' || op === '&&' || op === '||' || op === '&') { endPipe(op === '\n' ? ';' : op); i++; continue; }
     if (op === '<<') { cmd.redirs.push({ op: '<<', body: t.body, quoted: t.quoted }); i++; continue; }
     if (op === '2>&1' || op === '>&2') { cmd.redirs.push({ op }); i++; continue; }
     // redirection with target
@@ -298,6 +312,45 @@ class Shell {
     this.status = 0; this.tty = !!(opts && opts.tty); this.depth = (opts && opts.depth) || 0;
     this.out = []; this.exited = false; this.args = (opts && opts.args) || [];
     this.history = [];
+    this.umask = opts && opts.umask != null ? opts.umask : 0o022;
+    this.pid = (opts && opts.pid) || fs.nextPid++;
+    this.jobs = []; this.lastBg = null;
+  }
+  child(extra) {
+    const sh = new Shell(this.fs, Object.assign({ cwd: this.cwd, depth: this.depth + 1, args: this.args, umask: this.umask }, extra || {}));
+    sh.vars = Object.assign({}, this.vars); return sh;
+  }
+  // commands that keep running when started with & (everything else finishes immediately)
+  runBackground(pipeline) {
+    let argv = null;
+    if (pipeline.length === 1 && !pipeline[0].redirs.length) { argv = []; for (const w of pipeline[0].words) argv.push(...this.expandWord(w)); }
+    let nohup = false;
+    if (argv && argv[0] === 'nohup') { nohup = true; argv.shift(); }
+    const longRunning = argv && argv.length && (argv[0] === 'sleep' && /^\d+(\.\d+)?[smhd]?$/.test(argv[1] || '') || argv[0] === 'yes' || (argv[0] === 'tail' && argv.includes('-f')) || argv[0] === 'watch');
+    const n = (this.jobs.length ? Math.max(...this.jobs.map(j => j.n)) : 0) + 1;
+    const cmdText = argv ? argv.join(' ') : '(pipeline)';
+    let pid;
+    if (longRunning) {
+      const p = this.fs.spawn({ ppid: this.pid, comm: argv[0], args: argv.join(' '), tty: 'pts/0', ignore: nohup ? ['HUP'] : [] });
+      pid = p.pid;
+      this.jobs.push({ n, pid, cmd: cmdText, state: 'Running' });
+    } else {
+      pid = this.fs.nextPid++;
+      if (argv && nohup) this.runPipeline([{ words: pipeline[0].words.slice(1), redirs: [] }]); else this.runPipeline(pipeline);
+      this.jobs.push({ n, pid, cmd: cmdText, state: 'Done' });
+    }
+    this.lastBg = pid;
+    if (this.tty) this.emit('err', '[' + n + '] ' + pid + '\n');
+    return 0;
+  }
+  refreshJobs() {
+    for (const j of this.jobs) {
+      if (j.state === 'Running' || j.state === 'Stopped') {
+        const p = this.fs.proc(j.pid);
+        if (!p) j.state = j.killedBy || 'Done';
+        else j.state = p.stat === 'T' ? 'Stopped' : 'Running';
+      }
+    }
   }
   emit(stream, s) { if (!s) return; const l = this.out[this.out.length - 1]; if (l && l.t === stream) l.s += s; else this.out.push({ t: stream, s }); }
   run(src) {
@@ -306,15 +359,17 @@ class Shell {
     let skip = false;
     for (let k = 0; k < list.length && !this.exited; k++) {
       const item = list[k];
-      if (!skip) this.status = this.runPipeline(item.pipeline);
+      if (!skip) this.status = item.op === '&' ? this.runBackground(item.pipeline) : this.runPipeline(item.pipeline);
       skip = item.op === '&&' ? this.status !== 0 : item.op === '||' ? this.status === 0 : false;
     }
     return this.status;
   }
   expandVars(s) {
-    return s.replace(/\$(\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*)|([0-9#?@*]))/g, (m, _a, b, c, d) => {
+    return s.replace(/\$(\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*)|([0-9#?@*$!]))/g, (m, _a, b, c, d) => {
       const k = b || c || d;
       if (k === '?') return String(this.status);
+      if (k === '$') return String(this.pid);
+      if (k === '!') return this.lastBg != null ? String(this.lastBg) : '';
       if (k === '#') return String(this.args.length);
       if (k === '@' || k === '*') return this.args.join(' ');
       if (/^[0-9]$/.test(k)) return k === '0' ? 'bash' : (this.args[+k - 1] || '');
@@ -323,7 +378,7 @@ class Shell {
     });
   }
   cmdSub(src) {
-    const sh = new Shell(this.fs, { cwd: this.cwd, depth: this.depth + 1, args: this.args }); sh.vars = Object.assign({}, this.vars);
+    const sh = this.child({ pid: this.pid }); sh.jobs = this.jobs; sh.lastBg = this.lastBg;
     sh.run(src);
     let o = ''; for (const x of sh.out) { if (x.t === 'out') o += x.s; else this.emit('err', x.s); }
     return o.replace(/\n+$/, '');
@@ -413,7 +468,7 @@ class Shell {
       return { ok: true, node: r.node };
     }
     if (!can(r.parent, 'w') || !can(r.parent, 'x')) return { err: 'Permission denied' };
-    const f = new Node('file', 0o644); r.parent.children.set(r.name, f);
+    const f = new Node('file', 0o666 & ~this.umask); r.parent.children.set(r.name, f);
     return { ok: true, node: f };
   }
 
@@ -491,8 +546,7 @@ class Shell {
   }
   runScript(src, args, io) {
     if (this.depth > 8) { io.err('bash: maximum nesting reached\n'); return 1; }
-    const sh = new Shell(this.fs, { cwd: this.cwd, depth: this.depth + 1, args });
-    sh.vars = Object.assign({}, this.vars);
+    const sh = this.child({ args });
     const st = sh.run(src.replace(/^#!.*\n/, ''));
     for (const x of sh.out) (x.t === 'out' ? io.out : io.err)(x.s);
     return sh.exitCode != null ? sh.exitCode : st;
@@ -607,7 +661,7 @@ CMDS.touch = function (args, io) {
     if (r.node) { r.node.mtime = tick(); continue; }
     if (o.flags.has('c')) continue;
     if (!can(r.parent, 'w')) { io.err("touch: cannot touch '" + p + "': Permission denied\n"); st = 1; continue; }
-    r.parent.children.set(r.name, new Node('file', 0o644));
+    r.parent.children.set(r.name, new Node('file', 0o666 & ~this.umask));
   }
   return st;
 };
@@ -625,8 +679,8 @@ CMDS.mkdir = function (args, io) {
         if (c && c.type !== 'dir') { io.err("mkdir: cannot create directory '" + p + "': Not a directory\n"); ok = false; break; }
         if (!c) {
           if (!can(n, 'w')) { io.err("mkdir: cannot create directory '" + p + "': Permission denied\n"); ok = false; break; }
-          c = new Node('dir', 0o755); n.children.set(ps[i], c);
-          if (o.vals.m && i === ps.length - 1) c.mode = parseMode(o.vals.m, 0o755, true);
+          c = new Node('dir', 0o777 & ~this.umask); n.children.set(ps[i], c);
+          if (o.vals.m && i === ps.length - 1) c.mode = parseMode(o.vals.m, 0o777 & ~this.umask, true);
           if (o.flags.has('v')) io.out("mkdir: created directory '" + '/' + ps.slice(0, i + 1).join('/') + "'\n");
         }
         n = c;
@@ -638,7 +692,7 @@ CMDS.mkdir = function (args, io) {
     if (r.err) { io.err("mkdir: cannot create directory '" + p + "': " + r.err + '\n'); st = 1; continue; }
     if (r.node) { io.err("mkdir: cannot create directory '" + p + "': File exists\n"); st = 1; continue; }
     if (!can(r.parent, 'w')) { io.err("mkdir: cannot create directory '" + p + "': Permission denied\n"); st = 1; continue; }
-    const d = new Node('dir', 0o755); if (o.vals.m) d.mode = parseMode(o.vals.m, 0o755, true);
+    const d = new Node('dir', 0o777 & ~this.umask); if (o.vals.m) d.mode = parseMode(o.vals.m, 0o777 & ~this.umask, true);
     r.parent.children.set(r.name, d);
     if (o.flags.has('v')) io.out("mkdir: created directory '" + p + "'\n");
   }
@@ -695,15 +749,16 @@ CMDS.rm = function (args, io) {
   }
   return st;
 };
-function copyTree(src, cmd, io, label, preserve) {
+function copyTree(src, cmd, io, label, preserve, um) {
+  if (um == null) um = 0o022;
   if (src.type === 'file') {
-    const f = new Node('file', preserve ? src.mode : src.mode & ~0o022); f.content = src.content; return f;
+    const f = new Node('file', preserve ? src.mode : src.mode & ~um); f.content = src.content; return f;
   }
   if (!can(src, 'r') || !can(src, 'x')) { io.err(cmd + ": cannot access '" + label + "': Permission denied\n"); return null; }
-  const d = new Node('dir', preserve ? src.mode : src.mode & ~0o022);
+  const d = new Node('dir', preserve ? src.mode : src.mode & ~um);
   for (const [k, c] of src.children) {
     if (c.type === 'file' && !can(c, 'r')) { io.err(cmd + ": cannot open '" + label + '/' + k + "' for reading: Permission denied\n"); continue; }
-    const cc = copyTree(c, cmd, io, label + '/' + k, preserve); if (cc) d.children.set(k, cc);
+    const cc = copyTree(c, cmd, io, label + '/' + k, preserve, um); if (cc) d.children.set(k, cc);
   }
   if (src.git) d.git = cloneRepo(src.git);
   return d;
@@ -743,10 +798,10 @@ function cpmv(sh, args, io, cmd) {
       }
       if (!can(tr.parent, 'w')) { io.err("cp: cannot create " + (sr.node.type === 'dir' ? 'directory' : 'regular file') + " '" + tpath + "': Permission denied\n"); st = 1; continue; }
       if (tr.node && tr.node.type === 'dir') { // merge dir copy
-        const c = copyTree(sr.node, 'cp', io, s, o.flags.has('p') || o.flags.has('a')); if (!c) { st = 1; continue; }
+        const c = copyTree(sr.node, 'cp', io, s, o.flags.has('p') || o.flags.has('a'), sh.umask); if (!c) { st = 1; continue; }
         for (const [k, v] of c.children) tr.node.children.set(k, v); continue;
       }
-      const c = copyTree(sr.node, 'cp', io, s, o.flags.has('p') || o.flags.has('a'));
+      const c = copyTree(sr.node, 'cp', io, s, o.flags.has('p') || o.flags.has('a'), sh.umask);
       if (!c) { st = 1; continue; }
       tr.parent.children.set(tr.name, c);
       if (o.flags.has('v')) io.out("'" + s + "' -> '" + tpath + "'\n");
@@ -891,20 +946,6 @@ CMDS.wc = function (args, io) {
   for (const f of ins) { const v = [(f.text.match(/\n/g) || []).length, (f.text.match(/\S+/g) || []).length, new TextEncoder().encode(f.text).length]; v.forEach((x, i) => tot[i] += x); io.out(row(v, o.pos.length ? f.name : '')); }
   if (ins.length > 1) io.out(row(tot, 'total'));
   return ins.bad ? 1 : 0;
-};
-CMDS.sort = function (args, io) {
-  const o = opts(args, 'rnuf', 'sort', io); if (o.bad) return 1;
-  let l = []; for (const f of inputs(this, o.pos, io, 'sort')) l = l.concat(splitLines(f.text));
-  if (o.flags.has('n')) l.sort((a, b) => parseFloat(a) - parseFloat(b) || cmpC(a, b)); else if (o.flags.has('f')) l.sort((a, b) => cmpC(a.toLowerCase(), b.toLowerCase())); else l.sort(cmpC);
-  if (o.flags.has('r')) l.reverse();
-  if (o.flags.has('u')) l = l.filter((x, i) => i === 0 || x !== l[i - 1]);
-  io.out(joinLines(l)); return 0;
-};
-CMDS.uniq = function (args, io) {
-  const o = opts(args, 'c', 'uniq', io); if (o.bad) return 1;
-  const l = splitLines(inputs(this, o.pos.slice(0, 1), io, 'uniq')[0]?.text || ''); const out = [];
-  for (const x of l) { if (out.length && out[out.length - 1][0] === x) out[out.length - 1][1]++; else out.push([x, 1]); }
-  io.out(joinLines(out.map(([x, c]) => o.flags.has('c') ? String(c).padStart(7) + ' ' + x : x))); return 0;
 };
 CMDS.rev = function (args, io) { io.out(joinLines(splitLines(inputs(this, args, io, 'rev')[0]?.text || '').map(x => [...x].reverse().join('')))); return 0; };
 CMDS.tr = function (args, io) {
@@ -1107,9 +1148,608 @@ CMDS.chown = function (args, io) { io.err("chown: changing ownership: Operation 
 CMDS.ln = function (args, io) { io.err('ln: links are not supported in this simulator\n'); return 1; };
 CMDS.man = function (args, io) { io.out('No manual pages in the simulator. Try `help` for the command list.\n'); return 0; };
 CMDS.help = function (args, io) {
-  io.out('Supported commands:\n' + Object.keys(CMDS).filter(k => !['egrep', ':', '.', 'vi', 'emacs', 'code'].includes(k)).sort().join('  ') + '\n\nAlso supported: pipes |, ; && ||, redirects > >> < 2> 2>&1 &>, heredocs <<EOF, globs * ? [..], braces {a,b}, quotes, $VAR, $(cmd), ./script and PATH lookup.\n');
+  io.out('Supported commands:\n' + Object.keys(CMDS).filter(k => !['egrep', ':', '.', 'vi', 'emacs', 'code'].includes(k)).sort().join('  ') + '\n\nAlso supported: pipes |, ; && ||, redirects > >> < 2> 2>&1 &>, heredocs <<EOF, globs * ? [..], braces {a,b}, quotes, $VAR, $(cmd), $$ $!, background jobs with &, ./script and PATH lookup.\n');
   return 0;
 };
+
+/* ---------------- processes, signals & job control ---------------- */
+const SIGNAMES = [null, 'HUP', 'INT', 'QUIT', 'ILL', 'TRAP', 'ABRT', 'BUS', 'FPE', 'KILL', 'USR1', 'SEGV', 'USR2', 'PIPE', 'ALRM', 'TERM', 'STKFLT', 'CHLD', 'CONT', 'STOP', 'TSTP', 'TTIN', 'TTOU', 'URG', 'XCPU', 'XFSZ', 'VTALRM', 'PROF', 'WINCH', 'IO', 'PWR', 'SYS'];
+function sigNum(spec) {
+  if (spec == null) return null;
+  let s = String(spec).toUpperCase();
+  if (/^\d+$/.test(s)) { const n = +s; return n >= 0 && n < SIGNAMES.length ? n : null; }
+  s = s.replace(/^SIG/, '');
+  const i = SIGNAMES.indexOf(s); return i > 0 ? i : null;
+}
+// deliver a signal. returns 'ok' | 'noproc' | 'perm'
+function deliver(fs, pid, sig, by) {
+  const p = fs.proc(pid);
+  if (!p) return 'noproc';
+  if (p.user !== 'student') return 'perm';
+  if (sig === 0) return 'ok';
+  const name = SIGNAMES[sig];
+  fs.signals.push({ pid, comm: p.comm, sig: name, by: by || 'kill' });
+  const die = (how) => {
+    fs.procs = fs.procs.filter(x => x !== p);
+    p.diedBy = name;
+    for (const c of fs.procs) if (c.ppid === p.pid) c.ppid = 1; // orphans are adopted by init
+    for (const sup of fs.procs) if ((sup.respawns || []).includes(p.comm)) {
+      const tmpl = Object.assign({}, p); delete tmpl.pid; delete tmpl.diedBy;
+      fs.spawn(Object.assign(tmpl, { ppid: sup.pid, respawned: (p.respawned || 0) + 1, stat: 'R' }));
+    }
+  };
+  if (name === 'KILL') { die(); return 'ok'; }
+  if (name === 'CONT') { if (p.stat === 'T') { p.stat = 'S'; if (p.pendingTerm) { const t = p.pendingTerm; delete p.pendingTerm; return deliver(fs, pid, t, by); } } return 'ok'; }
+  if (['STOP', 'TSTP', 'TTIN', 'TTOU'].includes(name)) { p.stat = 'T'; return 'ok'; }
+  if (['CHLD', 'WINCH', 'URG'].includes(name)) return 'ok';
+  if ((p.ignore || []).includes(name)) return 'ok';
+  if (name === 'HUP' && p.onHUP === 'reload') { p.reloads = (p.reloads || 0) + 1; return 'ok'; }
+  if (name === 'USR1' && p.onUSR1) { p.usr1 = (p.usr1 || 0) + 1; return 'ok'; }
+  if (p.stat === 'T') { p.pendingTerm = sig; return 'ok'; }
+  die(); return 'ok';
+}
+function allProcs(sh, extraPs) {
+  const self = { pid: sh.pid, ppid: sh.fs.procs.find(p => p.comm === 'sshd') ? 2001 : 1, user: 'student', comm: 'bash', args: '-bash', stat: 'Ss', cpu: 0, mem: 0.1, tty: 'pts/0', start: '09:30', virtual: true };
+  const list = sh.fs.procs.concat([self]);
+  if (extraPs) list.push({ pid: sh.fs.nextPid++, ppid: sh.pid, user: 'student', comm: extraPs.split(' ')[0], args: extraPs, stat: 'R+', cpu: 0, mem: 0.1, tty: 'pts/0', start: '09:31', virtual: true });
+  return list.sort((a, b) => a.pid - b.pid);
+}
+const PS_COLS = {
+  pid: ['PID', p => p.pid, 1], ppid: ['PPID', p => p.ppid, 1], user: ['USER', p => p.user, 0], uid: ['UID', p => p.user, 0],
+  comm: ['COMMAND', p => p.comm, 0], ucmd: ['CMD', p => p.comm, 0], args: ['COMMAND', p => p.args, 0], cmd: ['CMD', p => p.args, 0], command: ['COMMAND', p => p.args, 0],
+  stat: ['STAT', p => p.stat, 0], s: ['S', p => p.stat[0], 0], state: ['S', p => p.stat[0], 0], '%cpu': ['%CPU', p => p.cpu.toFixed(1), 1], pcpu: ['%CPU', p => p.cpu.toFixed(1), 1],
+  '%mem': ['%MEM', p => p.mem.toFixed(1), 1], pmem: ['%MEM', p => p.mem.toFixed(1), 1], tty: ['TT', p => p.tty, 0], tt: ['TT', p => p.tty, 0],
+  start: ['STARTED', p => p.start, 0], time: ['TIME', p => '00:00:' + String(Math.min(59, Math.round(p.cpu / 2))).padStart(2, '0'), 1], etime: ['ELAPSED', () => '01:02:03', 1], ni: ['NI', () => 0, 1], rss: ['RSS', p => Math.round(p.mem * 160000 / 10) * 10, 1],
+};
+function psTable(rows, cols, headers) {
+  const data = rows.map(p => cols.map(c => String(c.get(p))));
+  const w = cols.map((c, i) => Math.max(c.h.length, ...data.map(r => r[i].length)));
+  const fmt = r => r.map((v, i) => i === r.length - 1 && !cols[i].num ? v : cols[i].num ? v.padStart(w[i]) : v.padEnd(w[i])).join(' ');
+  return (headers && cols.some(c => c.h) ? fmt(cols.map(c => c.h)).replace(/\s+$/, '') + '\n' : '') + data.map(r => fmt(r).replace(/\s+$/, '')).join('\n') + (data.length ? '\n' : '');
+}
+CMDS.ps = function (args, io) {
+  let all = false, full = false, bsdU = false, bsdX = false, users = null, pids = null, names = null, cols = null, headers = true, sort = null, forest = false;
+  for (let i = 0; i < args.length; i++) {
+    let a = args[i];
+    if (a.startsWith('--')) {
+      const [k, v0] = a.slice(2).split('='); const v = v0 != null ? v0 : args[++i];
+      if (k === 'sort') sort = v; else if (k === 'no-headers' || k === 'no-heading') { headers = false; if (v0 == null) i--; }
+      else if (k === 'pid') pids = v.split(','); else if (k === 'user') users = v.split(','); else if (k === 'format') cols = v; else if (k === 'forest') { forest = true; if (v0 == null) i--; }
+      else { io.err("error: unknown gnu long option\n"); return 1; }
+      continue;
+    }
+    if (!a.startsWith('-')) { // BSD style: aux, ax, u
+      for (const ch of a) { if (ch === 'a' || ch === 'x') { all = true; bsdX = true; } else if (ch === 'u') bsdU = true; else if (ch === 'f') forest = true; else if (ch === 'h') headers = false; else if (ch === 'e') {} else { io.err("error: unsupported option (BSD syntax)\n"); return 1; } }
+      continue;
+    }
+    for (let j = 1; j < a.length; j++) {
+      const ch = a[j]; const rest = a.slice(j + 1) || null;
+      const val = () => { const v = rest || args[++i]; j = a.length; return v; };
+      if (ch === 'e' || ch === 'A') all = true; else if (ch === 'f') full = true; else if (ch === 'a') all = true; else if (ch === 'x') bsdX = true;
+      else if (ch === 'u' || ch === 'U') users = val().split(','); else if (ch === 'p') pids = val().split(','); else if (ch === 'C') names = val().split(',');
+      else if (ch === 'o') cols = val(); else if (ch === 'H') forest = true; else if (ch === 'l') full = true;
+      else { io.err("error: unsupported option -" + ch + "\nUsage: ps [options]  (this simulator supports: aux, -e, -f, -u, -p, -C, -o, --sort, --no-headers)\n"); return 1; }
+    }
+  }
+  let rows = allProcs(this, 'ps ' + args.join(' '));
+  if (users) rows = rows.filter(p => users.includes(p.user));
+  if (pids) rows = rows.filter(p => pids.map(Number).includes(p.pid));
+  if (names) rows = rows.filter(p => names.includes(p.comm));
+  if (!all && !users && !pids && !names) rows = rows.filter(p => p.tty === 'pts/0');
+  if (bsdX && !bsdU && !cols && !all) rows = rows.filter(p => p.user === 'student');
+  if (sort) {
+    const keys = sort.split(',');
+    rows.sort((x, y) => { for (const k0 of keys) { const desc = k0.startsWith('-'); const k = k0.replace(/^[-+]/, ''); const c = PS_COLS[k]; if (!c) continue; let a = c[1](x), b = c[1](y); if (c[2]) { a = parseFloat(a); b = parseFloat(b); } const r = a < b ? -1 : a > b ? 1 : 0; if (r) return desc ? -r : r; } return 0; });
+  }
+  let spec;
+  if (cols) {
+    spec = []; for (const c of cols.split(/[,\s]+/).filter(Boolean)) { const [k, h] = c.split('='); const d = PS_COLS[k.toLowerCase()]; if (!d) { io.err('error: unknown user-defined format specifier "' + k + '"\n'); return 1; } spec.push({ h: h != null ? h : d[0], get: d[1], num: !!d[2] }); }
+  } else if (bsdU) spec = ['user', 'pid', '%cpu', '%mem', 'tty', 'stat', 'start', 'time', 'args'].map(k => ({ h: k === 'start' ? 'START' : PS_COLS[k][0] === 'TT' ? 'TTY' : PS_COLS[k][0], get: PS_COLS[k][1], num: !!PS_COLS[k][2] }));
+  else if (full) spec = [{ h: 'UID', get: p => p.user }, { h: 'PID', get: p => p.pid, num: 1 }, { h: 'PPID', get: p => p.ppid, num: 1 }, { h: 'C', get: p => Math.round(p.cpu), num: 1 }, { h: 'STIME', get: p => p.start }, { h: 'TTY', get: p => p.tty }, { h: 'TIME', get: PS_COLS.time[1] }, { h: 'CMD', get: p => p.args }];
+  else if (bsdX) spec = [{ h: 'PID', get: p => p.pid, num: 1 }, { h: 'TTY', get: p => p.tty }, { h: 'STAT', get: p => p.stat }, { h: 'TIME', get: PS_COLS.time[1] }, { h: 'COMMAND', get: p => p.args }];
+  else spec = [{ h: 'PID', get: p => p.pid, num: 1 }, { h: 'TTY', get: p => p.tty }, { h: 'TIME', get: PS_COLS.time[1] }, { h: 'CMD', get: p => p.comm }];
+  io.out(psTable(rows, spec, headers));
+  return rows.length ? 0 : 1;
+};
+function matchProcs(sh, args, io, cmd) {
+  const o = { full: false, exact: false, list: false, listFull: false, newest: false, oldest: false, count: false, users: null, ppid: null, icase: false, sig: 15, delim: '\n', pattern: null };
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (cmd === 'pkill' && /^-[A-Z0-9]+$/.test(a) && sigNum(a.slice(1)) != null && !/^-[fxlanocu]+$/.test(a)) { o.sig = sigNum(a.slice(1)); continue; }
+    if (a === '--signal') { o.sig = sigNum(args[++i]); continue; }
+    if (a.startsWith('--signal=')) { o.sig = sigNum(a.slice(9)); continue; }
+    if (a === '-u' || a === '-U') { o.users = args[++i].split(','); continue; }
+    if (a === '-P') { o.ppid = args[++i].split(',').map(Number); continue; }
+    if (a === '-d') { o.delim = args[++i]; continue; }
+    if (a.startsWith('-') && a.length > 1) {
+      for (const ch of a.slice(1)) {
+        if (ch === 'f') o.full = true; else if (ch === 'x') o.exact = true; else if (ch === 'l') o.list = true; else if (ch === 'a') o.listFull = true;
+        else if (ch === 'n') o.newest = true; else if (ch === 'o') o.oldest = true; else if (ch === 'c') o.count = true; else if (ch === 'i') o.icase = true;
+        else { io.err(cmd + ': invalid option -- \'' + ch + '\'\n'); return null; }
+      }
+      continue;
+    }
+    o.pattern = a;
+  }
+  if (o.pattern == null && !o.users && !o.ppid) { io.err(cmd + ': no matching criteria specified\nTry `' + cmd + ' --help\' for more information.\n'); return null; }
+  let re; try { re = o.pattern == null ? /.*/ : new RegExp(o.exact ? '^(?:' + o.pattern + ')$' : o.pattern, o.icase ? 'i' : ''); } catch (e) { io.err(cmd + ': invalid regular expression\n'); return null; }
+  let rows = allProcs(sh).filter(p => !p.virtual || p.comm === 'bash');
+  rows = rows.filter(p => re.test(o.full ? p.args : p.comm.slice(0, 15)));
+  if (o.users) rows = rows.filter(p => o.users.includes(p.user));
+  if (o.ppid) rows = rows.filter(p => o.ppid.includes(p.ppid));
+  if (o.newest && rows.length) rows = [rows[rows.length - 1]];
+  if (o.oldest && rows.length) rows = [rows[0]];
+  return { o, rows };
+}
+CMDS.pgrep = function (args, io) {
+  const m = matchProcs(this, args, io, 'pgrep'); if (!m) return 2;
+  const { o, rows } = m;
+  if (o.count) io.out(rows.length + '\n');
+  else if (rows.length) io.out(rows.map(p => o.listFull ? p.pid + ' ' + p.args : o.list ? p.pid + ' ' + p.comm : String(p.pid)).join(o.delim) + '\n');
+  return rows.length ? 0 : 1;
+};
+CMDS.pkill = function (args, io) {
+  const m = matchProcs(this, args, io, 'pkill'); if (!m) return 2;
+  if (m.o.sig == null) { io.err('pkill: unknown signal\n'); return 2; }
+  let any = false;
+  for (const p of m.rows) {
+    if (p.virtual) continue;
+    const r = deliver(this.fs, p.pid, m.o.sig, 'pkill');
+    if (r === 'perm') io.err('pkill: killing pid ' + p.pid + ' failed: Operation not permitted\n'); else if (r === 'ok') any = true;
+  }
+  return any ? 0 : 1;
+};
+CMDS.killall = function (args, io) {
+  let sig = 15; const names = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === '-s' || a === '--signal') sig = sigNum(args[++i]);
+    else if (/^-[A-Z0-9]+$/i.test(a) && sigNum(a.slice(1)) != null) sig = sigNum(a.slice(1));
+    else if (a === '-l') { io.out(SIGNAMES.slice(1).join(' ') + '\n'); return 0; }
+    else names.push(a);
+  }
+  if (!names.length) { io.err('Usage: killall [-s SIGNAL | -SIGNAL] NAME...\n'); return 1; }
+  let st = 0;
+  for (const n of names) {
+    const rows = this.fs.procs.filter(p => p.comm === n);
+    if (!rows.length) { io.err(n + ': no process found\n'); st = 1; continue; }
+    for (const p of rows) if (deliver(this.fs, p.pid, sig, 'killall') === 'perm') { io.err(n + '(' + p.pid + '): Operation not permitted\n'); st = 1; }
+  }
+  return st;
+};
+CMDS.pidof = function (args, io) {
+  const names = args.filter(a => !a.startsWith('-'));
+  const pids = this.fs.procs.filter(p => names.includes(p.comm) || names.includes(p.args.split(' ')[0].split('/').pop())).map(p => p.pid).sort((a, b) => b - a);
+  if (!pids.length) return 1;
+  io.out(pids.join(' ') + '\n'); return 0;
+};
+CMDS.kill = function (args, io) {
+  if (!args.length) { io.err('kill: usage: kill [-s sigspec | -n signum | -sigspec] pid | jobspec ... or kill -l [sigspec]\n'); return 2; }
+  let sig = 15, i = 0;
+  if (args[0] === '-l' || args[0] === '-L') {
+    if (args[1] != null) { const n = sigNum(args[1]); if (n == null) { io.err('bash: kill: ' + args[1] + ': invalid signal specification\n'); return 1; } io.out((/^\d+$/.test(args[1]) ? SIGNAMES[n] : n) + '\n'); return 0; }
+    let s = ''; for (let k = 1; k < SIGNAMES.length; k++) s += String(k).padStart(2) + ') SIG' + SIGNAMES[k] + (k % 5 === 0 || k === SIGNAMES.length - 1 ? '\n' : '\t');
+    io.out(s); return 0;
+  }
+  if (args[0] === '-s' || args[0] === '-n') { sig = sigNum(args[1]); if (sig == null) { io.err('bash: kill: ' + args[1] + ': invalid signal specification\n'); return 1; } i = 2; }
+  else if (/^-./.test(args[0]) && args[0] !== '--') {
+    sig = sigNum(args[0].slice(1));
+    if (sig == null) { io.err('bash: kill: ' + args[0].slice(1) + ': invalid signal specification\n'); return 1; }
+    i = 1;
+  }
+  if (args[i] === '--') i++;
+  const targets = args.slice(i);
+  if (!targets.length) { io.err('kill: usage: kill [-s sigspec | -n signum | -sigspec] pid | jobspec ... or kill -l [sigspec]\n'); return 2; }
+  let st = 0;
+  this.refreshJobs();
+  for (const t of targets) {
+    let pid;
+    if (t.startsWith('%')) {
+      const spec = t.slice(1);
+      const job = spec === '' || spec === '+' || spec === '%' ? this.jobs[this.jobs.length - 1] : spec === '-' ? this.jobs[this.jobs.length - 2] : this.jobs.find(j => /^\d+$/.test(spec) ? j.n === +spec : j.cmd.startsWith(spec));
+      if (!job || job.state === 'Done' || job.state === 'Terminated' || job.state === 'Killed') { io.err('bash: kill: ' + t + ': no such job\n'); st = 1; continue; }
+      pid = job.pid;
+    } else if (/^\d+$/.test(t)) pid = +t;
+    else { io.err('bash: kill: ' + t + ': arguments must be process or job IDs\n'); st = 1; continue; }
+    if (pid === this.pid) { if (sig === 0) continue; io.err('bash: kill: refusing to kill the shell running your script in this simulator\n'); st = 1; continue; }
+    const r = deliver(this.fs, pid, sig, 'kill');
+    if (r === 'noproc') { if (sig !== 0) io.err('bash: kill: (' + pid + ') - No such process\n'); st = 1; }
+    else if (r === 'perm') { io.err('bash: kill: (' + pid + ') - Operation not permitted\n'); st = 1; }
+    else {
+      const job = this.jobs.find(j => j.pid === pid);
+      if (job && !this.fs.proc(pid)) job.killedBy = sig === 9 ? 'Killed' : 'Terminated';
+    }
+  }
+  return st;
+};
+CMDS.jobs = function (args, io) {
+  this.refreshJobs();
+  const o = opts(args, 'lpr s', 'jobs', io); if (o.bad) return 2;
+  const live = this.jobs;
+  live.forEach((j, idx) => {
+    if (o.flags.has('r') && j.state !== 'Running') return;
+    if (o.flags.has('s') && j.state !== 'Stopped') return;
+    const mark = idx === live.length - 1 ? '+' : idx === live.length - 2 ? '-' : ' ';
+    if (o.flags.has('p')) { io.out(j.pid + '\n'); return; }
+    const state = j.state === 'Stopped' ? 'Stopped' : j.state;
+    io.out('[' + j.n + ']' + mark + '  ' + (o.flags.has('l') ? j.pid + ' ' : '') + state.padEnd(24) + j.cmd + (j.state === 'Running' ? ' &' : '') + '\n');
+  });
+  // finished jobs are reported once, then forgotten (like bash)
+  this.jobs = this.jobs.filter(j => j.state === 'Running' || j.state === 'Stopped');
+  return 0;
+};
+CMDS.fg = CMDS.bg = function (args, io, name) {
+  this.refreshJobs();
+  const spec = (args[0] || '%+').replace(/^%/, '');
+  const job = /^\d+$/.test(spec) ? this.jobs.find(j => j.n === +spec) : this.jobs[this.jobs.length - 1];
+  if (!job || !this.fs.proc(job.pid)) { io.err('bash: ' + name + ': ' + (args[0] || 'current') + ': no such job\n'); return 1; }
+  deliver(this.fs, job.pid, 18, name);
+  if (name === 'bg') { io.out('[' + job.n + ']+ ' + job.cmd + ' &\n'); return 0; }
+  io.out(job.cmd + '\n');
+  io.err('(simulator: a foreground `' + job.cmd + '` would block the terminal; it is left running in the background)\n');
+  return 0;
+};
+CMDS.wait = function (args, io) {
+  this.refreshJobs();
+  const targets = args.length ? args.map(a => a.startsWith('%') ? (this.jobs.find(j => j.n === +a.slice(1)) || {}).pid : +a) : this.jobs.filter(j => j.state === 'Running').map(j => j.pid);
+  for (const pid of targets) { const p = pid && this.fs.proc(pid); if (p && p.comm === 'sleep') { this.fs.procs = this.fs.procs.filter(x => x !== p); const j = this.jobs.find(x => x.pid === pid); if (j) j.state = 'Done'; } }
+  return 0;
+};
+CMDS.sleep = function (args, io) {
+  if (!args.length || !/^\d+(\.\d+)?[smhd]?$/.test(args[0])) { io.err("sleep: invalid time interval '" + (args[0] || '') + "'\n"); return 1; }
+  tick(); return 0; // the simulator does not really wait
+};
+CMDS.nohup = function (args, io) { if (!args.length) { io.err('nohup: missing operand\n'); return 125; } return this.exec(args, io); };
+CMDS.top = function (args, io) {
+  if (!args.includes('-b')) { io.err('top: interactive mode is not available in the simulator. Use: top -b -n 1\n'); return 1; }
+  const rows = allProcs(this, 'top -b -n 1').sort((a, b) => b.cpu - a.cpu || a.pid - b.pid);
+  const running = rows.filter(p => p.stat[0] === 'R').length, stopped = rows.filter(p => p.stat[0] === 'T').length;
+  io.out('top - 10:42:07 up 3 days,  2:11,  1 user,  load average: 1.02, 0.88, 0.61\nTasks: ' + rows.length + ' total,   ' + running + ' running, ' + (rows.length - running - stopped) + ' sleeping,   ' + stopped + ' stopped,   0 zombie\n%Cpu(s): ' + rows.reduce((s, p) => s + p.cpu, 0).toFixed(1) + ' us,  1.1 sy,  0.0 ni\n\n');
+  io.out(psTable(rows, [{ h: 'PID', get: p => p.pid, num: 1 }, { h: 'USER', get: p => p.user }, { h: 'S', get: p => p.stat[0] }, { h: '%CPU', get: p => p.cpu.toFixed(1), num: 1 }, { h: '%MEM', get: p => p.mem.toFixed(1), num: 1 }, { h: 'COMMAND', get: p => p.comm }], true));
+  return 0;
+};
+CMDS.uptime = (a, io) => { io.out(' 10:42:07 up 3 days,  2:11,  1 user,  load average: 1.02, 0.88, 0.61\n'); return 0; };
+CMDS.umask = function (args, io) {
+  const sym = args[0] === '-S'; const v = args.filter(a => a !== '-S')[0];
+  if (v == null) {
+    if (sym) { const allow = 0o777 & ~this.umask; io.out(['u', 'g', 'o'].map((w, i) => { const b = (allow >> (6 - 3 * i)) & 7; return w + '=' + (b & 4 ? 'r' : '') + (b & 2 ? 'w' : '') + (b & 1 ? 'x' : ''); }).join(',') + '\n'); }
+    else io.out(this.umask.toString(8).padStart(4, '0') + '\n');
+    return 0;
+  }
+  if (/^[0-7]{1,4}$/.test(v)) { this.umask = parseInt(v, 8) & 0o777; return 0; }
+  const allow = parseMode(v, 0o777 & ~this.umask, true);
+  if (allow == null) { io.err('bash: umask: ' + v + ': invalid symbolic mode operator\n'); return 1; }
+  this.umask = 0o777 & ~allow; return 0;
+};
+
+/* ---------------- text tools: sort, uniq, xargs, awk ---------------- */
+CMDS.sort = function (args, io) {
+  let rev = false, num = false, uniq = false, fold = false, key = null, sep = null, human = false; const files = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === '-k' || a === '--key') key = args[++i];
+    else if (a.startsWith('-k')) key = a.slice(2);
+    else if (a.startsWith('--key=')) key = a.slice(6);
+    else if (a === '-t') sep = args[++i];
+    else if (a.startsWith('-t') && a.length > 2) sep = a.slice(2);
+    else if (a.startsWith('-') && a.length > 1 && !a.startsWith('--')) {
+      for (const ch of a.slice(1)) { if (ch === 'r') rev = true; else if (ch === 'n') num = true; else if (ch === 'u') uniq = true; else if (ch === 'f') fold = true; else if (ch === 'h') { num = true; human = true; } else if (ch === 'g') num = true; else { io.err("sort: invalid option -- '" + ch + "'\n"); return 2; } }
+    } else files.push(a);
+  }
+  let l = []; const ins = inputs(this, files, io, 'sort'); for (const f of ins) l = l.concat(splitLines(f.text));
+  const keyOf = line => {
+    if (!key) return line;
+    const m = /^(\d+)(?:\.\d+)?([nr]*)(?:,(\d+))?/.exec(key) || [];
+    if (m[2] && m[2].includes('n')) num = true; if (m[2] && m[2].includes('r')) rev = true;
+    const f1 = +m[1], f2 = m[3] ? +m[3] : null;
+    const parts = sep != null ? line.split(sep) : line.trim().split(/\s+/);
+    return parts.slice(f1 - 1, f2 == null ? undefined : f2).join(sep != null ? sep : ' ');
+  };
+  const hv = s => { const m = /^\s*(-?[\d.]+)([KMGT]?)/i.exec(s); if (!m) return 0; return parseFloat(m[1]) * Math.pow(1024, 'KMGT'.indexOf(m[2].toUpperCase()) + 1 || 1); };
+  const cmp = (a, b) => {
+    const ka = keyOf(a), kb = keyOf(b);
+    let r;
+    if (num) { const x = human ? hv(ka) : parseFloat(ka) || 0, y = human ? hv(kb) : parseFloat(kb) || 0; r = x - y; }
+    else r = fold ? cmpC(ka.toLowerCase(), kb.toLowerCase()) : cmpC(ka, kb);
+    return r || cmpC(a, b);
+  };
+  l.sort(cmp); if (rev) l.reverse();
+  if (uniq) l = l.filter((x, i) => i === 0 || (key || num ? cmp(x, l[i - 1]) !== 0 && keyOf(x) !== keyOf(l[i - 1]) : x !== l[i - 1]));
+  io.out(joinLines(l)); return ins.bad ? 2 : 0;
+};
+CMDS.uniq = function (args, io) {
+  const o = opts(args, 'cdui', 'uniq', io); if (o.bad) return 1;
+  const ins = inputs(this, o.pos.slice(0, 1), io, 'uniq'); if (ins.bad) return 1;
+  const l = splitLines((ins[0] || {}).text || ''); const out = [];
+  const eq = (a, b) => o.flags.has('i') ? a.toLowerCase() === b.toLowerCase() : a === b;
+  for (const x of l) { if (out.length && eq(out[out.length - 1][0], x)) out[out.length - 1][1]++; else out.push([x, 1]); }
+  const kept = out.filter(([, c]) => (!o.flags.has('d') || c > 1) && (!o.flags.has('u') || c === 1));
+  io.out(joinLines(kept.map(([x, c]) => o.flags.has('c') ? String(c).padStart(7) + ' ' + x : x))); return 0;
+};
+CMDS.xargs = function (args, io) {
+  let n = null, repl = null, i = 0, trace = false;
+  while (i < args.length && args[i].startsWith('-')) {
+    const a = args[i];
+    if (a === '-n') { n = +args[++i]; } else if (a.startsWith('-n')) n = +a.slice(2);
+    else if (a === '-I') repl = args[++i]; else if (a.startsWith('-I')) repl = a.slice(2);
+    else if (a === '-t') trace = true; else if (a === '-0' || a === '-r' || a === '--no-run-if-empty') {}
+    else { io.err("xargs: invalid option -- '" + a.slice(1) + "'\n"); return 1; }
+    i++;
+  }
+  const cmd = args.slice(i).length ? args.slice(i) : ['echo'];
+  let st = 0;
+  const run = argv => { if (trace) io.err(argv.join(' ') + '\n'); const r = this.exec(argv, { stdin: '', hasStdin: false, out: io.out, err: io.err }); if (r) st = 123; };
+  if (repl != null) { for (const line of splitLines(io.stdin)) if (line.trim()) run(cmd.map(c => c.split(repl).join(line.trim()))); return st; }
+  const items = []; const re = /"([^"]*)"|'([^']*)'|(\S+)/g; let m;
+  while ((m = re.exec(io.stdin))) items.push(m[1] != null ? m[1] : m[2] != null ? m[2] : m[3]);
+  if (!items.length) return 0;
+  if (n) for (let k = 0; k < items.length; k += n) run(cmd.concat(items.slice(k, k + n)));
+  else run(cmd.concat(items));
+  return st;
+};
+
+// awk: a small interpreter covering what exams use — fields, NR/NF/FS/OFS, patterns,
+// BEGIN/END, print/printf, variables, arrays, += ++, if/else, for (k in arr), length/toupper/tolower/substr/split
+function awkLex(src) {
+  const t = []; let i = 0;
+  while (i < src.length) {
+    const c = src[i];
+    if (c === ' ' || c === '\t' || c === '\r') { i++; continue; }
+    if (c === '\\' && src[i + 1] === '\n') { i += 2; continue; }
+    if (c === '#') { while (i < src.length && src[i] !== '\n') i++; continue; }
+    if (c === '\n' || c === ';') { t.push({ t: ';' }); i++; continue; }
+    if (c === '"') { let s = ''; i++; while (i < src.length && src[i] !== '"') { if (src[i] === '\\') { const n = src[++i]; s += n === 'n' ? '\n' : n === 't' ? '\t' : n; i++; } else s += src[i++]; } i++; t.push({ t: 'str', v: s }); continue; }
+    if (c === '/' && (() => { const p = t[t.length - 1]; return !p || ['op', '(', ',', ';', '{', '}', '!', '&&', '||', '~', '!~'].includes(p.t) || (p.t === 'op' ); })()) {
+      let s = ''; i++; while (i < src.length && src[i] !== '/') { if (src[i] === '\\') { s += src[i] + src[i + 1]; i += 2; } else s += src[i++]; } i++; t.push({ t: 're', v: s }); continue;
+    }
+    if (/[0-9.]/.test(c) && /[0-9]/.test(src[i] === '.' ? src[i + 1] || '' : c)) { let s = ''; while (i < src.length && /[0-9.eE]/.test(src[i])) s += src[i++]; t.push({ t: 'num', v: parseFloat(s) }); continue; }
+    if (/[A-Za-z_]/.test(c)) { let s = ''; while (i < src.length && /[A-Za-z_0-9]/.test(src[i])) s += src[i++]; t.push({ t: ['BEGIN', 'END', 'print', 'printf', 'if', 'else', 'for', 'in', 'while', 'next', 'delete', 'exit'].includes(s) ? s : 'name', v: s }); continue; }
+    const three = src.slice(i, i + 3), two = src.slice(i, i + 2);
+    if (['**='].includes(three)) { t.push({ t: 'op', v: three }); i += 3; continue; }
+    if (['==', '!=', '<=', '>=', '&&', '||', '++', '--', '+=', '-=', '*=', '/=', '%=', '!~', '>>'].includes(two)) { t.push({ t: ['&&', '||', '!~'].includes(two) ? two : 'op', v: two }); i += 2; continue; }
+    if ('{}(),[]'.includes(c)) { t.push({ t: c }); i++; continue; }
+    if (c === '!' ) { t.push({ t: '!' }); i++; continue; }
+    if (c === '~') { t.push({ t: '~' }); i++; continue; }
+    if (c === '$') { t.push({ t: '$' }); i++; continue; }
+    if ('+-*/%<>=?:'.includes(c)) { t.push({ t: 'op', v: c }); i++; continue; }
+    throw new Error("syntax error at '" + c + "'");
+  }
+  return t;
+}
+function awkParse(src) {
+  const T = awkLex(src); let p = 0;
+  const peek = (o = 0) => T[p + o] || { t: 'eof' };
+  const eat = (t, v) => { const x = peek(); if (x.t !== t || (v != null && x.v !== v)) throw new Error('syntax error near ' + (x.v != null ? x.v : x.t)); p++; return x; };
+  const skipSemi = () => { while (peek().t === ';') p++; };
+  // expressions (precedence climbing)
+  function primary() {
+    const x = peek();
+    if (x.t === 'num') { p++; return { k: 'num', v: x.v }; }
+    if (x.t === 'str') { p++; return { k: 'str', v: x.v }; }
+    if (x.t === 're') { p++; return { k: 're', v: x.v }; }
+    if (x.t === '$') { p++; return { k: 'field', e: unaryHigh() }; }
+    if (x.t === '(') { p++; const e = expr(); eat(')'); return e; }
+    if (x.t === '!') { p++; return { k: 'not', e: unary() }; }
+    if (x.t === 'op' && x.v === '-') { p++; return { k: 'neg', e: unary() }; }
+    if (x.t === 'op' && (x.v === '++' || x.v === '--')) { p++; const l = primary(); return { k: 'preinc', l, d: x.v === '++' ? 1 : -1 }; }
+    if (x.t === 'name') {
+      p++;
+      if (peek().t === '(' ) { p++; const a = []; if (peek().t !== ')') { a.push(expr()); while (peek().t === ',') { p++; a.push(expr()); } } eat(')'); return { k: 'call', n: x.v, a }; }
+      if (peek().t === '[') { p++; const i = expr(); eat(']'); return { k: 'idx', n: x.v, i }; }
+      if (x.v === 'length') return { k: 'call', n: 'length', a: [] };
+      return { k: 'var', n: x.v };
+    }
+    throw new Error('syntax error near ' + (x.v != null ? x.v : x.t));
+  }
+  function unaryHigh() { const x = peek(); if (x.t === 'num' || x.t === 'name' || x.t === '(') return primary(); return primary(); }
+  function postfix() { let e = primary(); const x = peek(); if (x.t === 'op' && (x.v === '++' || x.v === '--') && (e.k === 'var' || e.k === 'idx' || e.k === 'field')) { p++; e = { k: 'postinc', l: e, d: x.v === '++' ? 1 : -1 }; } return e; }
+  function unary() { return postfix(); }
+  const BIN = [['||'], ['&&'], ['in'], ['~', '!~'], ['<', '<=', '>', '>=', '!=', '=='], ['concat'], ['+', '-'], ['*', '/', '%']];
+  function level(i) {
+    if (i === BIN.length) return unary();
+    if (BIN[i][0] === 'concat') {
+      let l = level(i + 1);
+      while (true) { const x = peek(); if (['num', 'str', '$', 'name', '('].includes(x.t) || (x.t === '!' && false) || (x.t === 'op' && (x.v === '-' ) && false)) l = { k: 'cat', l, r: level(i + 1) }; else break; }
+      return l;
+    }
+    let l = level(i + 1);
+    while (true) {
+      const x = peek(); const v = x.t === 'op' ? x.v : x.t;
+      if (!BIN[i].includes(v)) break;
+      if (v === '>' && inPrint) break;
+      p++;
+      if (v === 'in') { const n = eat('name').v; l = { k: 'in', key: l, n }; continue; }
+      l = { k: 'bin', o: v, l, r: level(i + 1) };
+    }
+    return l;
+  }
+  let inPrint = false;
+  function ternary() { const c = level(0); if (peek().t === 'op' && peek().v === '?') { p++; const a = ternary(); eat('op', ':'); const b = ternary(); return { k: 'tern', c, a, b }; } return c; }
+  function expr() {
+    const save = p; const l = ternary();
+    const x = peek();
+    if (x.t === 'op' && ['=', '+=', '-=', '*=', '/=', '%='].includes(x.v) && (l.k === 'var' || l.k === 'idx' || l.k === 'field')) { p++; return { k: 'assign', o: x.v, l, r: expr() }; }
+    return l;
+  }
+  function block() { eat('{'); const s = []; skipSemi(); while (peek().t !== '}') { s.push(stmt()); skipSemi(); } eat('}'); return s; }
+  function simpleOrBlock() { skipSemi(); return peek().t === '{' ? block() : [stmt()]; }
+  function stmt() {
+    const x = peek();
+    if (x.t === '{') return { k: 'block', s: block() };
+    if (x.t === 'print' || x.t === 'printf') {
+      p++; inPrint = true; const a = [];
+      let paren = false;
+      if (peek().t === '(' ) { const save = p; try { p++; const tmp = [expr()]; while (peek().t === ',') { p++; tmp.push(expr()); } eat(')'); if ([';', '}', 'eof'].includes(peek().t) || (peek().t === 'op' && peek().v === '>')) { a.push(...tmp); paren = true; } else { p = save; } } catch (e) { p = save; } }
+      if (!paren && ![';', '}', 'eof'].includes(peek().t) && !(peek().t === 'op' && (peek().v === '>' || peek().v === '>>'))) { a.push(expr()); while (peek().t === ',') { p++; a.push(expr()); } }
+      inPrint = false;
+      let redir = null;
+      if (peek().t === 'op' && (peek().v === '>' || peek().v === '>>')) { const op = eat('op').v; redir = { op, e: primary() }; }
+      return { k: x.t, a, redir };
+    }
+    if (x.t === 'if') { p++; eat('('); const c = expr(); eat(')'); const a = simpleOrBlock(); let b = null; const save = p; skipSemi(); if (peek().t === 'else') { p++; b = simpleOrBlock(); } else p = save; return { k: 'if', c, a, b }; }
+    if (x.t === 'while') { p++; eat('('); const c = expr(); eat(')'); return { k: 'while', c, a: simpleOrBlock() }; }
+    if (x.t === 'for') {
+      p++; eat('(');
+      if (peek().t === 'name' && peek(1).t === 'in') { const v = eat('name').v; eat('in'); const n = eat('name').v; eat(')'); return { k: 'forin', v, n, a: simpleOrBlock() }; }
+      const init = peek().t === ';' ? null : expr(); eat(';'); const c = peek().t === ';' ? null : expr(); eat(';'); const step = peek().t === ')' ? null : expr(); eat(')');
+      return { k: 'for', init, c, step, a: simpleOrBlock() };
+    }
+    if (x.t === 'next') { p++; return { k: 'next' }; }
+    if (x.t === 'exit') { p++; return { k: 'exit' }; }
+    if (x.t === 'delete') { p++; const n = eat('name').v; let i = null; if (peek().t === '[') { p++; i = expr(); eat(']'); } return { k: 'delete', n, i }; }
+    return { k: 'expr', e: expr() };
+  }
+  const rules = [];
+  skipSemi();
+  while (peek().t !== 'eof') {
+    let pat = null, kind = 'main';
+    if (peek().t === 'BEGIN') { p++; kind = 'begin'; }
+    else if (peek().t === 'END') { p++; kind = 'end'; }
+    else if (peek().t !== '{') { pat = expr(); if (peek().t === ',') { p++; pat = { k: 'range', a: pat, b: expr() }; } }
+    const body = peek().t === '{' ? block() : null;
+    rules.push({ kind, pat, body });
+    skipSemi();
+  }
+  return rules;
+}
+CMDS.awk = function (args, io) {
+  let fs = null; const assigns = []; let i = 0;
+  while (i < args.length && args[i].startsWith('-') && args[i] !== '-') {
+    const a = args[i];
+    if (a === '-F') fs = args[++i]; else if (a.startsWith('-F')) fs = a.slice(2);
+    else if (a === '-v') assigns.push(args[++i]); else if (a.startsWith('-v')) assigns.push(a.slice(2));
+    else { io.err('awk: unknown option ' + a + '\n'); return 2; }
+    i++;
+  }
+  const prog = args[i++]; if (prog == null) { io.err("usage: awk [-F fs][-v var=value] 'prog' [file ...]\n"); return 2; }
+  let rules; try { rules = awkParse(prog); } catch (e) { io.err('awk: ' + e.message + '\n awk: ' + prog.split('\n')[0] + '\n'); return 2; }
+  const files = args.slice(i);
+  const V = { NR: 0, NF: 0, FS: fs == null ? ' ' : (fs === '\\t' || fs === 't' && false ? '\t' : fs), OFS: ' ', ORS: '\n', FILENAME: '' };
+  const A = {};
+  for (const a of assigns) { const e = a.indexOf('='); V[a.slice(0, e)] = a.slice(e + 1); }
+  let fields = [], rec = '';
+  const out = [];
+  const files2 = {};
+  const split = (s, sep) => sep === ' ' ? s.trim().split(/[ \t]+/).filter(x => x !== '') : sep.length === 1 && sep !== '\\' ? s.split(sep) : s.split(new RegExp(sep));
+  const setRec = s => { rec = s; fields = s === '' ? [] : split(s, V.FS); V.NF = fields.length; };
+  const num = v => { if (typeof v === 'number') return v; const m = /^\s*[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?/.exec(String(v == null ? '' : v)); return m ? parseFloat(m[0]) : 0; };
+  const str = v => typeof v === 'number' ? (Number.isInteger(v) ? String(v) : String(+v.toPrecision(6))) : v == null ? '' : String(v);
+  const isNumStr = v => typeof v === 'number' || (typeof v === 'string' && /^\s*[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?\s*$/.test(v));
+  const getField = n => n === 0 ? rec : (fields[n - 1] != null ? fields[n - 1] : '');
+  const setField = (n, v) => { if (n === 0) setRec(str(v)); else { while (fields.length < n) fields.push(''); fields[n - 1] = str(v); V.NF = fields.length; rec = fields.join(V.OFS); } };
+  const lget = l => l.k === 'var' ? V[l.n] : l.k === 'idx' ? (A[l.n] || {})[str(ev(l.i))] : getField(num(ev(l.e)));
+  const lset = (l, v) => { if (l.k === 'var') { V[l.n] = v; if (l.n === 'NF') { fields.length = num(v); rec = fields.join(V.OFS); } } else if (l.k === 'idx') { (A[l.n] = A[l.n] || {})[str(ev(l.i))] = v; } else setField(num(ev(l.e)), v); return v; };
+  const reOf = e => e.k === 're' ? new RegExp(e.v) : new RegExp(str(ev(e)));
+  function ev(e) {
+    switch (e.k) {
+      case 'num': return e.v; case 'str': return e.v;
+      case 're': return new RegExp(e.v).test(rec) ? 1 : 0;
+      case 'field': return getField(num(ev(e.e)));
+      case 'var': return V[e.n] != null ? V[e.n] : '';
+      case 'idx': { const a = A[e.n] = A[e.n] || {}; const k = str(ev(e.i)); return a[k] != null ? a[k] : ''; }
+      case 'in': return A[e.n] && Object.prototype.hasOwnProperty.call(A[e.n], str(ev(e.key))) ? 1 : 0;
+      case 'not': return truthy(ev(e.e)) ? 0 : 1;
+      case 'neg': return -num(ev(e.e));
+      case 'cat': return str(ev(e.l)) + str(ev(e.r));
+      case 'tern': return truthy(ev(e.c)) ? ev(e.a) : ev(e.b);
+      case 'assign': { let v = ev(e.r); if (e.o !== '=') { const cur = num(lget(e.l)); v = num(v); v = e.o === '+=' ? cur + v : e.o === '-=' ? cur - v : e.o === '*=' ? cur * v : e.o === '/=' ? cur / v : cur % v; } return lset(e.l, v); }
+      case 'postinc': { const cur = num(lget(e.l)); lset(e.l, cur + e.d); return cur; }
+      case 'preinc': { const cur = num(lget(e.l)) + e.d; lset(e.l, cur); return cur; }
+      case 'bin': {
+        const o = e.o;
+        if (o === '&&') return truthy(ev(e.l)) && truthy(ev(e.r)) ? 1 : 0;
+        if (o === '||') return truthy(ev(e.l)) || truthy(ev(e.r)) ? 1 : 0;
+        if (o === '~' || o === '!~') { const m = reOf(e.r).test(str(ev(e.l))); return (o === '~') === m ? 1 : 0; }
+        const a = ev(e.l), b = ev(e.r);
+        if (['<', '<=', '>', '>=', '==', '!='].includes(o)) {
+          const both = isNumStr(a) && isNumStr(b);
+          const x = both ? num(a) : str(a), y = both ? num(b) : str(b);
+          const r = x < y ? -1 : x > y ? 1 : 0;
+          return ({ '<': r < 0, '<=': r <= 0, '>': r > 0, '>=': r >= 0, '==': r === 0, '!=': r !== 0 })[o] ? 1 : 0;
+        }
+        const x = num(a), y = num(b);
+        return o === '+' ? x + y : o === '-' ? x - y : o === '*' ? x * y : o === '/' ? x / y : x % y;
+      }
+      case 'call': {
+        const a = e.a.map(ev);
+        switch (e.n) {
+          case 'length': return e.a.length ? (e.a[0].k === 'var' && A[e.a[0].n] ? Object.keys(A[e.a[0].n]).length : str(a[0]).length) : rec.length;
+          case 'toupper': return str(a[0]).toUpperCase(); case 'tolower': return str(a[0]).toLowerCase();
+          case 'substr': { const s = str(a[0]); const st = Math.max(1, Math.round(num(a[1]))); return a.length > 2 ? s.substr(st - 1, Math.max(0, Math.round(num(a[2])) - (st - Math.round(num(a[1]))))) : s.slice(st - 1); }
+          case 'index': return str(a[0]).indexOf(str(a[1])) + 1;
+          case 'int': return Math.trunc(num(a[0]));
+          case 'split': { const parts = split(str(a[0]), a.length > 2 ? str(a[2]) : V.FS); const n = e.a[1].n; A[n] = {}; parts.forEach((x, k) => A[n][k + 1] = x); return parts.length; }
+          case 'sub': case 'gsub': { const re = e.a[0].k === 're' ? new RegExp(e.a[0].v, e.n === 'gsub' ? 'g' : '') : new RegExp(str(a[0]), e.n === 'gsub' ? 'g' : ''); const target = e.a[2] || { k: 'field', e: { k: 'num', v: 0 } }; const before = str(lget(target)); let cnt = 0; const after = before.replace(re, () => { cnt++; return str(a[1]); }); lset(target, after); return cnt; }
+          case 'sprintf': return sprintf(a);
+          default: throw new Error('function ' + e.n + ' never defined');
+        }
+      }
+    }
+    throw new Error('bad expression');
+  }
+  const truthy = v => typeof v === 'number' ? v !== 0 : v !== '' && v != null && !(isNumStr(v) && num(v) === 0 && /^\s*[-+]?0*\.?0*\s*$/.test(v));
+  function sprintf(a) {
+    const fmt = str(a[0]); let k = 1;
+    return fmt.replace(/%([-+ 0#]*)(\d*)(?:\.(\d+))?([sdifcxo%])/g, (m, fl, w, pr, c) => {
+      if (c === '%') return '%';
+      const v = a[k++]; let s;
+      if (c === 'd' || c === 'i') s = String(Math.trunc(num(v)));
+      else if (c === 'f') s = num(v).toFixed(pr != null ? +pr : 6);
+      else if (c === 'c') s = typeof v === 'number' ? String.fromCharCode(v) : str(v)[0] || '';
+      else if (c === 'x') s = Math.trunc(num(v)).toString(16); else if (c === 'o') s = Math.trunc(num(v)).toString(8);
+      else { s = str(v); if (pr != null) s = s.slice(0, +pr); }
+      if (w) s = fl.includes('-') ? s.padEnd(+w) : s.padStart(+w, fl.includes('0') && c !== 's' ? '0' : ' ');
+      return s;
+    }).replace(/\\n/g, '\n').replace(/\\t/g, '\t');
+  }
+  const NEXT = {}, EXIT = {};
+  const write = (s, redir) => { if (!redir) { out.push(s); return; } const name = str(ev(redir.e)); if (!(name in files2)) { files2[name] = { append: redir.op === '>>', text: '' }; } files2[name].text += s; };
+  function exec(list) {
+    for (const s of list) {
+      switch (s.k) {
+        case 'block': exec(s.s); break;
+        case 'print': write((s.a.length ? s.a.map(x => str(ev(x))).join(str(V.OFS)) : rec) + str(V.ORS), s.redir); break;
+        case 'printf': write(sprintf(s.a.map(ev)), s.redir); break;
+        case 'if': if (truthy(ev(s.c))) exec(s.a); else if (s.b) exec(s.b); break;
+        case 'while': { let g = 0; while (truthy(ev(s.c)) && g++ < 100000) exec(s.a); break; }
+        case 'for': { let g = 0; if (s.init) ev(s.init); while ((!s.c || truthy(ev(s.c))) && g++ < 100000) { exec(s.a); if (s.step) ev(s.step); } break; }
+        case 'forin': { for (const key of Object.keys(A[s.n] || {})) { V[s.v] = key; exec(s.a); } break; }
+        case 'next': throw NEXT;
+        case 'exit': throw EXIT;
+        case 'delete': if (s.i) { if (A[s.n]) delete A[s.n][str(ev(s.i))]; } else A[s.n] = {}; break;
+        case 'expr': ev(s.e); break;
+      }
+    }
+  }
+  const ranges = new Map();
+  let st = 0;
+  try {
+    for (const r of rules) if (r.kind === 'begin') exec(r.body || []);
+    const ins = rules.some(r => r.kind === 'main' || r.kind === 'end') ? inputs(this, files, io, 'awk') : [];
+    if (ins.bad) st = 2;
+    outer: for (const f of ins) {
+      V.FILENAME = f.name === '(standard input)' ? '' : f.name;
+      for (const line of splitLines(f.text)) {
+        V.NR++; setRec(line);
+        try {
+          for (const r of rules) {
+            if (r.kind !== 'main') continue;
+            let m;
+            if (!r.pat) m = true;
+            else if (r.pat.k === 'range') { const on = ranges.get(r); if (on) { m = true; if (truthy(ev(r.pat.b))) ranges.set(r, false); } else if (truthy(ev(r.pat.a))) { m = true; if (!truthy(ev(r.pat.b))) ranges.set(r, true); } else m = false; }
+            else m = truthy(ev(r.pat));
+            if (m) { if (r.body) exec(r.body); else out.push(rec + str(V.ORS)); }
+          }
+        } catch (e) { if (e === NEXT) continue; if (e === EXIT) break outer; throw e; }
+      }
+    }
+    for (const r of rules) if (r.kind === 'end') { try { exec(r.body || []); } catch (e) { if (e !== EXIT) throw e; } }
+  } catch (e) { if (e !== EXIT) { io.err('awk: ' + e.message + '\n'); st = 2; } }
+  io.out(out.join(''));
+  for (const [name, f] of Object.entries(files2)) { const o = this.openWrite(name, f.append); if (o.err) io.err('awk: can\'t redirect to ' + name + '\n'); else if (!o.nul) o.node.content += f.text; }
+  return st;
+};
+
 
 /* ---------------- git ---------------- */
 function walkFiles(n, base, out) {
@@ -1164,27 +1804,133 @@ function diffStat(oldT, newT) {
 }
 function urlName(url) { return url.replace(/\/+$/, '').split(/[/:]/).pop().replace(/\.git$/, ''); }
 
+function newRepo() {
+  return { commits: {}, head: null, index: new Map(), remotes: {}, remoteRef: null, branches: {}, branch: 'main', remoteRefs: {}, upstream: {}, unmerged: new Set(), merge: null, rebase: null, stash: [] };
+}
+function normRemote(r) {
+  if (!r.branches) r.branches = {};
+  if (r.head) r.branches.main = r.head; else if (r.branches.main) r.head = r.branches.main;
+  return r;
+}
+function normRepo(repo) {
+  if (!repo.branches) repo.branches = {};
+  if (repo.branch === undefined) repo.branch = 'main';
+  if (!repo.remoteRefs) repo.remoteRefs = {};
+  if (!repo.upstream) repo.upstream = {};
+  if (!repo.unmerged) repo.unmerged = new Set();
+  if (!repo.stash) repo.stash = [];
+  if (repo.merge === undefined) repo.merge = null;
+  if (repo.rebase === undefined) repo.rebase = null;
+  if (repo.branch && repo.head) repo.branches[repo.branch] = repo.head;
+  if (repo.remoteRef) repo.remoteRefs['origin/main'] = repo.remoteRef;
+  if (repo.remotes.origin && repo.remoteRefs['origin/main'] && repo.branches.main && !repo.upstream.main) repo.upstream.main = 'origin/main';
+  return repo;
+}
+function setRemoteRef(repo, name, h) {
+  if (h) repo.remoteRefs[name] = h; else delete repo.remoteRefs[name];
+  if (name === 'origin/main') repo.remoteRef = h || null;
+}
+function moveHead(repo, h) { repo.head = h; if (repo.branch) repo.branches[repo.branch] = h; }
+function ancestors(commits, h) { const s = new Set(); const st = [h]; while (st.length) { const x = st.pop(); if (!x || s.has(x)) continue; s.add(x); const c = commits[x]; if (c) st.push(...c.parents); } return s; }
+function mergeBase(commits, a, b) {
+  if (!a || !b) return null;
+  const A = ancestors(commits, a); const q = [b]; const seen = new Set();
+  // breadth-first from b, newest first
+  while (q.length) { q.sort((x, y) => (commits[y] ? commits[y].time : 0) - (commits[x] ? commits[x].time : 0)); const h = q.shift(); if (!h || seen.has(h)) continue; seen.add(h); if (A.has(h)) return h; if (commits[h]) q.push(...commits[h].parents); }
+  return null;
+}
+function countOnly(commits, from, notIn) { const N = ancestors(commits, notIn); let n = 0; for (const h of ancestors(commits, from)) if (!N.has(h)) n++; return n; }
+function resolveRef(repo, spec) {
+  if (spec == null) return null;
+  const m = /^(.*?)((?:[~^]\d*)*)$/.exec(spec); let base = m[1], suf = m[2];
+  let h = null;
+  if (base === 'HEAD' || base === '@') h = repo.head;
+  else if (repo.branches[base] !== undefined) h = repo.branches[base];
+  else if (repo.remoteRefs[base] !== undefined) h = repo.remoteRefs[base];
+  else if (repo.remoteRefs['origin/' + base.replace(/^remotes\//, '')] !== undefined && base.startsWith('remotes/')) h = repo.remoteRefs['origin/' + base.slice(8)];
+  else if (base === 'origin' && repo.remoteRefs['origin/main']) h = repo.remoteRefs['origin/main'];
+  else if (base === 'MERGE_HEAD' && repo.merge) h = repo.merge.theirs;
+  else if (base === 'ORIG_HEAD') h = repo.origHead || null;
+  else if (/^[0-9a-f]{4,40}$/.test(base)) { const hits = Object.keys(repo.commits).filter(k => k.startsWith(base)); if (hits.length === 1) h = hits[0]; }
+  if (!h) return null;
+  const re = /([~^])(\d*)/g; let x;
+  while ((x = re.exec(suf))) {
+    const n = x[2] === '' ? 1 : +x[2];
+    if (x[1] === '~') { for (let k = 0; k < n; k++) { h = repo.commits[h] && repo.commits[h].parents[0]; if (!h) return null; } }
+    else { if (n === 0) continue; h = repo.commits[h] && repo.commits[h].parents[n - 1]; if (!h) return null; }
+  }
+  return h;
+}
+function lcsMap(a, b) {
+  const n = a.length, m = b.length; const dp = []; for (let i = 0; i <= n; i++) dp.push(new Int32Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+  const map = new Array(n).fill(null); let i = 0, j = 0;
+  while (i < n && j < m) { if (a[i] === b[j]) { map[i] = j; i++; j++; } else if (dp[i + 1][j] >= dp[i][j + 1]) i++; else j++; }
+  return map;
+}
+function merge3(base, ours, theirs, lo, lt) {
+  if (ours === theirs) return { text: ours, conflict: false };
+  if (base === ours) return { text: theirs, conflict: false };
+  if (base === theirs) return { text: ours, conflict: false };
+  const B = splitLines(base || ''), O = splitLines(ours || ''), T = splitLines(theirs || '');
+  const mo = lcsMap(B, O), mt = lcsMap(B, T);
+  const out = []; let conflict = false, bi = 0, oi = 0, ti = 0;
+  const eq = (x, y) => x.length === y.length && x.every((v, k) => v === y[k]);
+  for (let a = 0; a <= B.length; a++) {
+    if (a < B.length && (mo[a] == null || mt[a] == null)) continue;
+    const oa = a < B.length ? mo[a] : O.length, ta = a < B.length ? mt[a] : T.length;
+    const bR = B.slice(bi, a), oR = O.slice(oi, oa), tR = T.slice(ti, ta);
+    if (eq(oR, bR)) out.push(...tR); else if (eq(tR, bR)) out.push(...oR); else if (eq(oR, tR)) out.push(...oR);
+    else { conflict = true; out.push('<<<<<<< ' + lo, ...oR, '=======', ...tR, '>>>>>>> ' + lt); }
+    if (a < B.length) out.push(B[a]);
+    bi = a + 1; oi = oa + 1; ti = ta + 1;
+  }
+  return { text: joinLines(out), conflict };
+}
+// three-way merge of whole trees. returns { tree (index result), work (worktree result), conflicts:[{path, kind}] }
+function mergeTrees(B, O, T, lo, lt) {
+  const tree = new Map(), work = new Map(), conflicts = [];
+  for (const k of new Set([...B.keys(), ...O.keys(), ...T.keys()])) {
+    const b = B.get(k), o = O.get(k), t = T.get(k);
+    let v;
+    if (o === t) v = o; else if (o === b) v = t; else if (t === b) v = o;
+    else if (o != null && t != null) {
+      const r = merge3(b, o, t, lo, lt);
+      if (r.conflict) { conflicts.push({ path: k, kind: b == null ? 'add/add' : 'content' }); tree.set(k, o); work.set(k, r.text); continue; }
+      v = r.text;
+    } else { conflicts.push({ path: k, kind: 'modify/delete', deletedIn: o == null ? lo : lt }); const keep = o != null ? o : t; tree.set(k, keep); work.set(k, keep); continue; }
+    if (v != null) { tree.set(k, v); work.set(k, v); }
+  }
+  return { tree, work, conflicts };
+}
+function sameTree(a, b) { return a.size === b.size && [...a].every(([k, v]) => b.get(k) === v); }
+function short(h) { return (h || '').slice(0, 7); }
+function subj(c) { return c.msg.split('\n')[0]; }
+
 CMDS.git = function (args, io) {
-  const sub = args[0]; const a = args.slice(1);
+  let sub = args[0]; const a = args.slice(1);
   let ctx = findRepo(this);
   const need = () => { if (!ctx) { io.err('fatal: not a git repository (or any of the parent directories): .git\n'); return false; } return true; };
   const relOf = (p) => { const absP = FS.abs(p, this.cwd); if (absP === ctx.dirPath) return ''; if (!absP.startsWith(ctx.dirPath === '/' ? '/' : ctx.dirPath + '/')) return null; return absP.slice(ctx.dirPath.length + (ctx.dirPath === '/' ? 0 : 1)); };
   const shRel = (p) => { const cur = ctx.rel; if (!cur) return p; if (p.startsWith(cur + '/')) return p.slice(cur.length + 1); const up = cur.split('/').map(() => '..').join('/'); return up + '/' + p; };
+  for (const u of Object.values(this.fs.remotes)) normRemote(u);
   switch (sub) {
     case undefined: case 'help': case '--help':
-      io.out('usage: git <command> [<args>]\n\nSupported here: init, clone, status, add, commit, log, diff, restore, reset, rm, pull, push, fetch, remote, branch, config, show\n'); return 0;
+      io.out('usage: git <command> [<args>]\n\nSupported here: init, clone, status, add, rm, restore, reset, commit, log, show, diff,\n  branch, switch, checkout, merge, rebase, cherry-pick, stash, remote, fetch, pull, push, rev-parse, config\n'); return 0;
     case '--version': case 'version': io.out('git version 2.47.1\n'); return 0;
     case 'config': return 0;
     case 'init': {
-      const target = a.filter(x => !x.startsWith('-'))[0] || '.';
+      let initial = 'main'; const rest = [];
+      for (let k = 0; k < a.length; k++) { if (a[k] === '-b' || a[k] === '--initial-branch') initial = a[++k]; else if (a[k].startsWith('--initial-branch=')) initial = a[k].slice(17); else if (!a[k].startsWith('-')) rest.push(a[k]); }
+      const target = rest[0] || '.';
       if (target !== '.') CMDS.mkdir.call(this, ['-p', target], io);
       const r = this.fs.resolve(target, this.cwd);
       if (!r.node || r.node.type !== 'dir') { io.err('fatal: cannot mkdir ' + target + '\n'); return 128; }
       if (!can(r.node, 'w')) { io.err("fatal: cannot mkdir '" + target + "/.git': Permission denied\n"); return 128; }
       const ex = r.node.children.get('.git');
       if (ex && ex.git) { io.out('Reinitialized existing Git repository in ' + r.abs + '/.git/\n'); return 0; }
-      const g = new Node('dir', 0o755); g.git = { commits: {}, head: null, index: new Map(), remotes: {}, remoteRef: null };
-      for (const f of ['HEAD', 'config', 'description']) { const n = new Node('file', 0o644); n.content = f === 'HEAD' ? 'ref: refs/heads/main\n' : ''; g.children.set(f, n); }
+      const g = new Node('dir', 0o755); g.git = newRepo(); g.git.branch = initial;
+      for (const f of ['HEAD', 'config', 'description']) { const n = new Node('file', 0o644); n.content = f === 'HEAD' ? 'ref: refs/heads/' + initial + '\n' : ''; g.children.set(f, n); }
       for (const d of ['objects', 'refs', 'hooks', 'info']) g.children.set(d, new Node('dir', 0o755));
       r.node.children.set('.git', g);
       io.out('Initialized empty Git repository in ' + (r.abs === '/' ? '' : r.abs) + '/.git/\n'); return 0;
@@ -1201,53 +1947,166 @@ CMDS.git = function (args, io) {
       if (ex.err || (!ex.node && !can(ex.parent, 'w'))) { io.err("fatal: could not create work tree dir '" + dirName + "': Permission denied\n"); return 128; }
       const d = ex.node || new Node('dir', 0o755); if (!ex.node) ex.parent.children.set(ex.name, d);
       const g = new Node('dir', 0o755);
-      g.git = { commits: Object.assign({}, remote.commits), head: remote.head, index: new Map(remote.head ? remote.commits[remote.head].tree : []), remotes: { origin: url }, remoteRef: remote.head };
+      const repo = newRepo(); repo.commits = Object.assign({}, remote.commits); repo.remotes.origin = url;
+      for (const [b, h] of Object.entries(remote.branches)) setRemoteRef(repo, 'origin/' + b, h);
+      if (remote.head) { repo.branches.main = remote.head; repo.head = remote.head; repo.upstream.main = 'origin/main'; repo.index = new Map(remote.commits[remote.head].tree); }
+      g.git = repo;
       g.children.set('HEAD', Object.assign(new Node('file', 0o644), { content: 'ref: refs/heads/main\n' }));
       d.children.set('.git', g);
-      setWorktree(this, ex.abs, new Map(), headTree(g.git));
+      setWorktree(this, ex.abs, new Map(), headTree(repo));
       if (!remote.head) io.err('warning: You appear to have cloned an empty repository.\n');
       else { const n = Object.keys(remote.commits).length; io.err('remote: Enumerating objects: ' + (n * 3) + ', done.\nReceiving objects: 100% (' + (n * 3) + '/' + (n * 3) + '), done.\n'); }
-      if (remote.onClone && !remote.cloned) { remote.cloned = true; remote.onClone(remote); }
+      if (remote.onClone && !remote.cloned) { remote.cloned = true; remote.onClone(remote); normRemote(remote); }
       return 0;
     }
   }
   if (!need()) return 128;
-  const repo = ctx.repo; const root = ctx.dirPath;
+  const repo = normRepo(ctx.repo); const root = ctx.dirPath;
   const work = () => walkFiles(ctx.dir, '', new Map());
+  const me = 'Student <student@nst.edu>';
+  const curName = () => repo.branch || 'HEAD';
+  const treeOf = h => h ? new Map(repo.commits[h].tree) : new Map();
+  // change index + worktree from tree `from` to tree `to`, only where they differ
+  const applyTrees = (from, to, workOverride) => {
+    const rm = new Map(), put = new Map();
+    for (const k of new Set([...from.keys(), ...to.keys()])) {
+      const w = workOverride && workOverride.has(k) ? workOverride.get(k) : to.get(k);
+      if (from.get(k) === to.get(k) && !(workOverride && workOverride.has(k) && workOverride.get(k) !== to.get(k))) continue;
+      if (w == null) { rm.set(k, ''); repo.index.delete(k); } else { put.set(k, w); repo.index.set(k, to.get(k)); }
+    }
+    setWorktree(this, root, rm, put);
+  };
+  const dirtyAmong = (paths) => { const H = headTree(repo), W = work(); return paths.filter(k => W.get(k) !== H.get(k) || repo.index.get(k) !== H.get(k)); };
+  const hasTrackedChanges = () => { const H = headTree(repo), W = work(); for (const k of new Set([...H.keys(), ...repo.index.keys()])) if (W.get(k) !== H.get(k) || repo.index.get(k) !== H.get(k)) return true; return false; };
+  const touchedBetween = (x, y) => [...new Set([...x.keys(), ...y.keys()])].filter(k => x.get(k) !== y.get(k));
+  const newCommit = (tree, msg, parents, author) => { const h = newHash(); repo.commits[h] = { hash: h, msg, tree: new Map(tree), parents: parents.filter(Boolean), time: tick(), author: author || me }; return h; };
+  const conflictReport = (conflicts) => conflicts.map(c => c.kind === 'modify/delete' ? 'CONFLICT (modify/delete): ' + c.path + ' deleted in ' + c.deletedIn + ' and modified in the other side. Version of ' + c.path + ' left in tree.\n' : 'Auto-merging ' + c.path + '\nCONFLICT (' + c.kind + '): Merge conflict in ' + c.path + '\n').join('');
+  const resetHard = (h) => { const W = work(); const T = treeOf(h); const tracked = new Map([...W].filter(([k]) => repo.index.has(k) || headTree(repo).has(k))); setWorktree(this, root, new Map([...tracked].filter(([k]) => !T.has(k))), new Map([...T].filter(([k, v]) => W.get(k) !== v))); repo.index = new Map(T); moveHead(repo, h); repo.unmerged = new Set(); repo.merge = null; };
+  const blockedByConflicts = (what) => { if (repo.unmerged.size) { io.err('error: ' + what + ' is not possible because you have unmerged files.\nhint: Fix them up in the work tree, and then use \'git add/rm <file>\'\nhint: as appropriate to mark resolution and make a commit.\nfatal: Exiting because of an unresolved conflict.\n'); return true; } return false; };
+  const upstreamOf = b => b && repo.upstream[b];
+
+  // shared merge used by merge & pull. returns status
+  const doMerge = (target, label, msg, o) => {
+    o = o || {};
+    if (!target) { io.err('merge: ' + label + ' - not something we can merge\n'); return 1; }
+    if (!repo.head) { applyTrees(new Map(), treeOf(target)); moveHead(repo, target); return 0; }
+    if (isAncestor(repo.commits, target, repo.head)) { io.out('Already up to date.\n'); return 0; }
+    const H = headTree(repo), T = treeOf(target);
+    if (isAncestor(repo.commits, repo.head, target) && !o.noff) {
+      const dirty = dirtyAmong(touchedBetween(H, T));
+      if (dirty.length) { io.err('error: Your local changes to the following files would be overwritten by merge:\n' + dirty.map(k => '\t' + k + '\n').join('') + 'Please commit your changes or stash them before you merge.\nAborting\n'); return 1; }
+      io.out('Updating ' + short(repo.head) + '..' + short(target) + '\nFast-forward\n' + diffStat(H, T));
+      applyTrees(H, T); moveHead(repo, target); return 0;
+    }
+    if (o.ffOnly) { io.err('fatal: Not possible to fast-forward, aborting.\n'); return 128; }
+    const base = mergeBase(repo.commits, repo.head, target);
+    const r = mergeTrees(treeOf(base), H, T, 'HEAD', label);
+    const dirty = dirtyAmong(touchedBetween(H, r.work));
+    if (dirty.length) { io.err('error: Your local changes to the following files would be overwritten by merge:\n' + dirty.map(k => '\t' + k + '\n').join('') + 'Please commit your changes or stash them before you merge.\nAborting\n'); return 1; }
+    applyTrees(H, r.tree, r.work);
+    if (r.conflicts.length) {
+      repo.unmerged = new Set(r.conflicts.map(c => c.path)); repo.merge = { theirs: target, msg };
+      io.out(conflictReport(r.conflicts) + 'Automatic merge failed; fix conflicts and then commit the result.\n'); return 1;
+    }
+    const h = newCommit(r.tree, msg, [repo.head, target]);
+    moveHead(repo, h);
+    io.out("Merge made by the 'ort' strategy.\n" + diffStat(H, r.tree)); return 0;
+  };
+
+  // rebase engine
+  const rebaseStep = () => {
+    const rb = repo.rebase;
+    while (rb.todo.length) {
+      const c = repo.commits[rb.todo.shift()];
+      const P = treeOf(c.parents[0]), H = headTree(repo);
+      const r = mergeTrees(P, H, c.tree, 'HEAD', short(c.hash) + ' (' + subj(c) + ')');
+      if (r.conflicts.length) {
+        applyTrees(H, r.tree, r.work);
+        repo.unmerged = new Set(r.conflicts.map(x => x.path)); rb.current = c.hash;
+        io.err(conflictReport(r.conflicts));
+        io.err('error: could not apply ' + short(c.hash) + '... ' + subj(c) + '\nhint: Resolve all conflicts manually, mark them as resolved with\nhint: "git add/rm <conflicted_files>", then run "git rebase --continue".\nhint: You can instead skip this commit: run "git rebase --skip".\nhint: To abort and get back to the state before "git rebase", run "git rebase --abort".\nCould not apply ' + short(c.hash) + '... ' + subj(c) + '\n');
+        return 1;
+      }
+      if (sameTree(r.tree, H)) continue; // change already upstream: dropped
+      applyTrees(H, r.tree);
+      const h = newCommit(r.tree, c.msg, [repo.head], c.author); repo.head = h;
+    }
+    repo.branch = rb.branch; if (rb.branch) repo.branches[rb.branch] = repo.head;
+    repo.rebase = null; repo.unmerged = new Set();
+    io.err('Successfully rebased and updated refs/heads/' + rb.branch + '.\n');
+    return 0;
+  };
+  const startRebase = (ontoSpec, ontoHash) => {
+    if (!repo.head) { io.err('fatal: no commits to rebase\n'); return 128; }
+    if (repo.rebase) { io.err('fatal: It seems that there is already a rebase-merge directory, and\nI wonder if you are in the middle of another rebase.\n'); return 128; }
+    if (blockedByConflicts('Rebasing')) return 128;
+    if (!ontoHash) { io.err("fatal: invalid upstream '" + ontoSpec + "'\n"); return 128; }
+    if (hasTrackedChanges()) { io.err('error: cannot rebase: You have unstaged changes.\nerror: Please commit or stash them.\n'); return 1; }
+    const b = repo.branch;
+    if (isAncestor(repo.commits, ontoHash, repo.head)) { io.out('Current branch ' + curName() + ' is up to date.\n'); return 0; }
+    if (isAncestor(repo.commits, repo.head, ontoHash)) { applyTrees(headTree(repo), treeOf(ontoHash)); repo.origHead = repo.head; moveHead(repo, ontoHash); io.err('Successfully rebased and updated refs/heads/' + b + '.\n'); return 0; }
+    const N = ancestors(repo.commits, ontoHash);
+    const todo = []; let h = repo.head;
+    while (h && !N.has(h)) { const c = repo.commits[h]; if (c.parents.length < 2) todo.unshift(h); h = c.parents[0]; }
+    repo.origHead = repo.head;
+    repo.rebase = { branch: b, origHead: repo.head, onto: ontoHash, todo, current: null };
+    applyTrees(headTree(repo), treeOf(ontoHash)); repo.branch = null; repo.head = ontoHash;
+    return rebaseStep();
+  };
+
   switch (sub) {
     case 'status': {
       const H = headTree(repo), I = repo.index, W = work();
-      const short = a.includes('-s') || a.includes('--short');
-      const staged = [], unstaged = [], untracked = [];
-      for (const k of new Set([...H.keys(), ...I.keys()])) { const h = H.get(k), i = I.get(k); if (h === i) continue; staged.push([h == null ? 'new file' : i == null ? 'deleted' : 'modified', k]); }
-      for (const k of I.keys()) { const w = W.get(k); if (w == null) unstaged.push(['deleted', k]); else if (w !== I.get(k)) unstaged.push(['modified', k]); }
+      const shortFmt = a.includes('-s') || a.includes('--short');
+      const staged = [], unstaged = [], untracked = [], unm = [...repo.unmerged].sort();
+      for (const k of new Set([...H.keys(), ...I.keys()])) { if (repo.unmerged.has(k)) continue; const h = H.get(k), i = I.get(k); if (h === i) continue; staged.push([h == null ? 'new file' : i == null ? 'deleted' : 'modified', k]); }
+      for (const k of I.keys()) { if (repo.unmerged.has(k)) continue; const w = W.get(k); if (w == null) unstaged.push(['deleted', k]); else if (w !== I.get(k)) unstaged.push(['modified', k]); }
       const trackedDirs = new Set(); for (const k of I.keys()) { const ps = k.split('/'); for (let j = 1; j < ps.length; j++) trackedDirs.add(ps.slice(0, j).join('/')); }
       const ut = new Set();
       for (const k of W.keys()) if (!I.has(k)) { const ps = k.split('/'); let show = k; for (let j = 1; j < ps.length; j++) { const d = ps.slice(0, j).join('/'); if (!trackedDirs.has(d)) { show = d + '/'; break; } } ut.add(show); }
       untracked.push(...[...ut].sort());
       staged.sort((x, y) => cmpC(x[1], y[1])); unstaged.sort((x, y) => cmpC(x[1], y[1]));
-      if (short) {
+      if (shortFmt) {
         const m = new Map(); for (const [t, k] of staged) m.set(k, [t[0].toUpperCase().replace('N', 'A'), ' ']);
         for (const [t, k] of unstaged) { const e = m.get(k) || [' ', ' ']; e[1] = t[0].toUpperCase(); m.set(k, e); }
+        for (const k of unm) m.set(k, ['U', 'U']);
         for (const [k, v] of [...m].sort((x, y) => cmpC(x[0], y[0]))) io.out(v.join('') + ' ' + shRel(k) + '\n');
         for (const u of untracked) io.out('?? ' + shRel(u) + '\n'); return 0;
       }
-      let o = 'On branch main\n';
-      if (repo.remotes.origin && repo.remoteRef !== undefined) {
-        if (repo.remoteRef === repo.head) o += "Your branch is up to date with 'origin/main'.\n";
-        else if (isAncestor(repo.commits, repo.remoteRef, repo.head)) { let n = 0, h = repo.head; while (h && h !== repo.remoteRef) { n++; h = repo.commits[h].parents[0]; } o += "Your branch is ahead of 'origin/main' by " + n + ' commit' + (n > 1 ? 's' : '') + '.\n  (use "git push" to publish your local commits)\n'; }
+      let o;
+      if (repo.rebase) {
+        const rb = repo.rebase;
+        o = 'interactive rebase in progress; onto ' + short(rb.onto) + '\n';
+        if (rb.current) o += 'Last command done:\n   pick ' + short(rb.current) + ' ' + subj(repo.commits[rb.current]) + '\n';
+        o += rb.todo.length ? 'Next commands to do (' + rb.todo.length + ' remaining commands):\n' + rb.todo.map(h => '   pick ' + short(h) + ' ' + subj(repo.commits[h]) + '\n').join('') : 'No commands remaining.\n';
+        o += "You are currently rebasing branch '" + rb.branch + "' on '" + short(rb.onto) + "'.\n";
+        o += unm.length ? '  (fix conflicts and then run "git rebase --continue")\n  (use "git rebase --skip" to skip this patch)\n  (use "git rebase --abort" to check out the original branch)\n' : '  (all conflicts fixed: run "git rebase --continue")\n';
+      } else if (!repo.branch) o = 'HEAD detached at ' + short(repo.head) + '\n';
+      else {
+        o = 'On branch ' + repo.branch + '\n';
+        const up = upstreamOf(repo.branch); const uh = up && repo.remoteRefs[up];
+        if (up && uh !== undefined && repo.head) {
+          const ahead = countOnly(repo.commits, repo.head, uh), behind = countOnly(repo.commits, uh, repo.head);
+          const pl = n => n + ' commit' + (n > 1 ? 's' : '');
+          if (!ahead && !behind) o += "Your branch is up to date with '" + up + "'.\n";
+          else if (ahead && !behind) o += "Your branch is ahead of '" + up + "' by " + pl(ahead) + '.\n  (use "git push" to publish your local commits)\n';
+          else if (!ahead && behind) o += "Your branch is behind '" + up + "' by " + pl(behind) + ', and can be fast-forwarded.\n  (use "git pull" to update your local branch)\n';
+          else o += "Your branch and '" + up + "' have diverged,\nand have " + ahead + ' and ' + behind + ' different commits each, respectively.\n  (use "git pull" if you want to integrate the remote branch with yours)\n';
+        }
+        if (repo.merge) o += unm.length ? '\nYou have unmerged paths.\n  (fix conflicts and run "git commit")\n  (use "git merge --abort" to abort the merge)\n' : '\nAll conflicts fixed but you are still merging.\n  (use "git commit" to conclude merge)\n';
       }
       if (!repo.head) o += '\nNo commits yet\n';
       o += '\n';
       if (staged.length) o += 'Changes to be committed:\n  (use "git restore --staged <file>..." to unstage)\n' + staged.map(([t, k]) => '\t' + (t + ':').padEnd(12) + shRel(k) + '\n').join('') + '\n';
+      if (unm.length) o += 'Unmerged paths:\n  (use "git add <file>..." to mark resolution)\n' + unm.map(k => '\t' + 'both modified:'.padEnd(17) + shRel(k) + '\n').join('') + '\n';
       if (unstaged.length) o += 'Changes not staged for commit:\n  (use "git add <file>..." to update what will be committed)\n  (use "git restore <file>..." to discard changes in working directory)\n' + unstaged.map(([t, k]) => '\t' + (t + ':').padEnd(12) + shRel(k) + '\n').join('') + '\n';
       if (untracked.length) o += 'Untracked files:\n  (use "git add <file>..." to include in what will be committed)\n' + untracked.map(k => '\t' + shRel(k) + '\n').join('') + '\n';
-      if (!staged.length) o += unstaged.length || untracked.length ? (unstaged.length ? 'no changes added to commit (use "git add" and/or "git commit -a")\n' : 'nothing added to commit but untracked files present (use "git add" to track)\n') : 'nothing to commit, working tree clean\n';
+      if (!staged.length && !unm.length) o += unstaged.length || untracked.length ? (unstaged.length ? 'no changes added to commit (use "git add" and/or "git commit -a")\n' : 'nothing added to commit but untracked files present (use "git add" to track)\n') : 'nothing to commit, working tree clean\n';
       else o = o.replace(/\n$/, '');
       io.out(o.replace(/\n\n$/, '\n')); return 0;
     }
     case 'add': {
-      const all = a.includes('-A') || a.includes('--all');
+      const all = a.includes('-A') || a.includes('--all') || a.includes('-u');
       let paths = a.filter(x => !x.startsWith('-'));
       if (all && !paths.length) paths = [root];
       if (!paths.length) { io.err('Nothing specified, nothing added.\nhint: Maybe you wanted to say \'git add .\'?\n'); return 0; }
@@ -1259,8 +2118,8 @@ CMDS.git = function (args, io) {
         const isPat = /[*?[]/.test(p);
         const match = (k) => isPat ? globToRe(rel.replace(/\\/g, '\\\\')).test(k) || new RegExp(globToRe(rel).source.replace(/\[\^\/\]\*/g, '.*')).test(k) : (rel === '' || k === rel || k.startsWith(rel + '/'));
         let hit = false;
-        for (const [k, c] of W) if (match(k)) { repo.index.set(k, c); hit = true; }
-        for (const k of [...repo.index.keys()]) if (match(k) && !W.has(k)) { repo.index.delete(k); hit = true; }
+        for (const [k, c] of W) if (match(k)) { repo.index.set(k, c); repo.unmerged.delete(k); hit = true; }
+        for (const k of [...repo.index.keys()]) if (match(k) && !W.has(k)) { repo.index.delete(k); repo.unmerged.delete(k); hit = true; }
         if (!hit) {
           const r = this.fs.resolve(p, this.cwd);
           if (!(r.node && r.node.type === 'dir')) { io.err("fatal: pathspec '" + p + "' did not match any files\n"); return 128; }
@@ -1272,143 +2131,459 @@ CMDS.git = function (args, io) {
       const cached = a.includes('--cached'); const rec = a.includes('-r');
       for (const p of a.filter(x => !x.startsWith('-'))) {
         const rel = relOf(p); let hit = false;
-        for (const k of [...repo.index.keys()]) if (k === rel || (rec && k.startsWith(rel + '/'))) { repo.index.delete(k); hit = true; io.out("rm '" + k + "'\n"); if (!cached) { const r = this.fs.resolve(root + '/' + k, '/'); if (r.node) r.parent.children.delete(r.name); } }
+        for (const k of [...repo.index.keys()]) if (k === rel || (rec && k.startsWith(rel + '/'))) { repo.index.delete(k); repo.unmerged.delete(k); hit = true; io.out("rm '" + k + "'\n"); if (!cached) { const r = this.fs.resolve(root + '/' + k, '/'); if (r.node) r.parent.children.delete(r.name); } }
         if (!hit) { io.err("fatal: pathspec '" + p + "' did not match any files\n"); return 128; }
       }
       return 0;
     }
-    case 'restore': case 'reset': case 'checkout': {
-      if (sub === 'checkout' && a[0] !== '--') { const b = a.filter(x => !x.startsWith('-'))[0]; if (b === 'main' || b === undefined) { io.err("Already on 'main'\n"); return 0; } io.err('error: branches other than main are not part of the S&AI simulator\n'); return 1; }
-      const staged = sub === 'reset' || a.includes('--staged') || a.includes('-S');
-      if (sub === 'reset' && (a.includes('--hard') || a.includes('--soft'))) {
-        const target = a.find(x => !x.startsWith('-')); let h = repo.head;
-        const m = /^HEAD~(\d+)$/.exec(target || 'HEAD'); if (m) for (let k = 0; k < +m[1]; k++) h = repo.commits[h] && repo.commits[h].parents[0];
-        if (!h && target) { io.err('fatal: ambiguous argument\n'); return 128; }
-        const old = repo.index; repo.head = h; repo.index = headTree(repo);
-        if (a.includes('--hard')) { setWorktree(this, root, work(), repo.index); io.out('HEAD is now at ' + (h || '').slice(0, 7) + ' ' + (h ? repo.commits[h].msg.split('\n')[0] : '') + '\n'); }
-        else repo.index = old;
+    case 'switch': case 'checkout': {
+      const isSwitch = sub === 'switch';
+      let create = null, force = false, detach = false; const pos = []; let dashdash = false; const after = [];
+      for (let k = 0; k < a.length; k++) {
+        const x = a[k];
+        if (dashdash) { after.push(x); continue; }
+        if (x === '--') { dashdash = true; continue; }
+        if ((x === '-b' && !isSwitch) || (x === '-c' && isSwitch) || x === '--create') create = a[++k];
+        else if (x === '-B' || x === '-C') { create = a[++k]; force = true; }
+        else if (x === '--detach' || x === '-d') detach = true;
+        else if (x === '-f' || x === '--force') force = true;
+        else if (x === '-t' || x === '--track') {}
+        else if (x.startsWith('-') && x !== '-') { io.err("error: unknown switch `" + x.replace(/^-+/, '') + "'\n"); return 129; }
+        else pos.push(x);
+      }
+      // checkout of paths
+      if (!isSwitch && (dashdash || (!create && pos.length && resolveRef(repo, pos[0]) == null && pos[0] !== '-' && !(repo.remoteRefs['origin/' + pos[0]])))) {
+        const src = dashdash && pos.length ? resolveRef(repo, pos[0]) : null;
+        const paths = dashdash ? after : pos;
+        const T = src ? treeOf(src) : null;
+        for (const p of paths) {
+          const rel = relOf(p); if (rel == null) { io.err("error: pathspec '" + p + "' did not match any file(s) known to git\n"); return 1; }
+          const pool = T || repo.index;
+          const keys = [...pool.keys()].filter(k => k === rel || k.startsWith(rel + '/') || rel === '');
+          if (!keys.length) { io.err("error: pathspec '" + p + "' did not match any file(s) known to git\n"); return 1; }
+          for (const k of keys) { if (T) repo.index.set(k, T.get(k)); setWorktree(this, root, new Map(), new Map([[k, pool.get(k)]])); repo.unmerged.delete(k); }
+        }
+        if (paths.length) io.err('Updated ' + paths.length + ' path' + (paths.length > 1 ? 's' : '') + ' from ' + (src ? short(src) : 'the index') + '\n');
         return 0;
       }
-      const paths = a.filter(x => !x.startsWith('-') && x !== 'HEAD');
-      const H = headTree(repo);
+      if (repo.unmerged.size || repo.rebase) { io.err('error: you need to resolve your current index first\n' + [...repo.unmerged].map(k => k + ': needs merge\n').join('')); return 1; }
+      let name = pos[0];
+      if (name === '-') { name = repo.prevBranch; if (!name) { io.err("error: switch `-' requires a value\n"); return 1; } }
+      let target, newBranch = null, track = null;
+      if (create) {
+        if (!/^[A-Za-z0-9._\/-]+$/.test(create) || create.endsWith('/') || create.includes('..')) { io.err("fatal: '" + create + "' is not a valid branch name\n"); return 128; }
+        if (repo.branches[create] !== undefined && !force) { io.err("fatal: a branch named '" + create + "' already exists\n"); return 128; }
+        target = name ? resolveRef(repo, name) : repo.head;
+        if (name && !target) { io.err("fatal: '" + name + "' is not a commit and a branch '" + create + "' cannot be created from it\n"); return 128; }
+        newBranch = create; if (name && repo.remoteRefs[name] && !repo.branches[name]) track = name;
+      } else {
+        if (!name) { io.err(isSwitch ? 'fatal: missing branch or commit argument\n' : ''); return isSwitch ? 128 : 0; }
+        if (repo.branches[name] !== undefined) target = repo.branches[name];
+        else if (repo.remoteRefs['origin/' + name] && !detach) { target = repo.remoteRefs['origin/' + name]; newBranch = name; track = 'origin/' + name; }
+        else {
+          target = resolveRef(repo, name);
+          if (!target) { io.err(isSwitch ? "fatal: invalid reference: " + name + "\n" : "error: pathspec '" + name + "' did not match any file(s) known to git\n"); return isSwitch ? 128 : 1; }
+          if (isSwitch && !detach) { io.err('fatal: a branch is expected, got commit \'' + name + '\'\nhint: If you want to detach HEAD at the commit, try again with the --detach option.\n'); return 128; }
+          detach = true;
+        }
+      }
+      if (!newBranch && !detach && name === repo.branch) { io.err("Already on '" + name + "'\n"); return 0; }
+      const H = headTree(repo), T = treeOf(target);
+      if (!force) {
+        const dirty = dirtyAmong(touchedBetween(H, T));
+        if (dirty.length) { io.err('error: Your local changes to the following files would be overwritten by checkout:\n' + dirty.map(k => '\t' + k + '\n').join('') + 'Please commit your changes or stash them before you switch branches.\nAborting\n'); return 1; }
+        applyTrees(H, T);
+      } else { repo.head = repo.head; resetHard(repo.head); applyTrees(H, T); }
+      if (repo.branch) repo.prevBranch = repo.branch;
+      if (newBranch) { repo.branches[newBranch] = target; repo.branch = newBranch; repo.head = target; if (track) { repo.upstream[newBranch] = track; io.out("branch '" + newBranch + "' set up to track '" + track + "'.\n"); } io.err("Switched to a new branch '" + newBranch + "'\n"); }
+      else if (detach) { repo.branch = null; repo.head = target; io.err("Note: switching to '" + name + "'.\n\nYou are in 'detached HEAD' state. You can look around, make experimental\nchanges and commit them, and you can discard any commits you make in this\nstate without impacting any branches by switching back to a branch.\n\nHEAD is now at " + short(target) + ' ' + subj(repo.commits[target]) + '\n'); }
+      else { repo.branch = name; repo.head = target; io.err("Switched to branch '" + name + "'\n"); const up = upstreamOf(name); if (up && repo.remoteRefs[up] === target) io.out("Your branch is up to date with '" + up + "'.\n"); }
+      return 0;
+    }
+    case 'restore': case 'reset': {
+      const staged = sub === 'reset' || a.includes('--staged') || a.includes('-S');
+      const mode = a.includes('--hard') ? 'hard' : a.includes('--soft') ? 'soft' : a.includes('--mixed') ? 'mixed' : null;
+      const pos = a.filter(x => !x.startsWith('-'));
+      if (sub === 'reset' && (mode || (pos.length === 1 && resolveRef(repo, pos[0]) && !headTree(repo).has(relOf(pos[0]) || '')))) {
+        const target = pos[0] || 'HEAD'; const h = resolveRef(repo, target);
+        if (!h) { io.err("fatal: ambiguous argument '" + target + "': unknown revision or path not in the working tree.\n"); return 128; }
+        repo.origHead = repo.head;
+        if (mode === 'hard') { resetHard(h); repo.rebase = null; io.out('HEAD is now at ' + short(h) + ' ' + subj(repo.commits[h]) + '\n'); }
+        else if (mode === 'soft') moveHead(repo, h);
+        else { moveHead(repo, h); repo.index = treeOf(h); repo.unmerged = new Set(); repo.merge = null; io.out('Unstaged changes after reset:\n'); }
+        return 0;
+      }
+      let src = null;
+      const srcArg = a.find(x => x.startsWith('--source=')); if (srcArg) src = resolveRef(repo, srcArg.slice(9));
+      const paths = pos.filter(x => x !== 'HEAD');
+      const H = src ? treeOf(src) : headTree(repo);
       for (const p of paths) {
         const rel = relOf(p);
         const keys = new Set([...repo.index.keys(), ...H.keys()].filter(k => k === rel || k.startsWith(rel + '/') || rel === ''));
         if (!keys.size) { io.err("error: pathspec '" + p + "' did not match any file(s) known to git\n"); return 1; }
         for (const k of keys) {
           if (staged) { if (H.has(k)) repo.index.set(k, H.get(k)); else repo.index.delete(k); }
-          else if (repo.index.has(k)) setWorktree(this, root, new Map(), new Map([[k, repo.index.get(k)]]));
+          if (!staged || a.includes('--worktree') || a.includes('-W')) { const v = src ? H.get(k) : repo.index.get(k); if (v != null) setWorktree(this, root, new Map(), new Map([[k, v]])); }
+          repo.unmerged.delete(k);
         }
       }
       if (sub === 'reset' && paths.length) io.out('Unstaged changes after reset:\n');
       return 0;
     }
     case 'commit': {
-      const msgs = []; let amendAll = false;
+      const msgs = []; let all = false, amend = false, noEdit = false;
       for (let k = 0; k < a.length; k++) {
         if (a[k] === '-m' || a[k] === '--message') msgs.push(a[++k]);
         else if (a[k].startsWith('--message=')) msgs.push(a[k].slice(10));
-        else if (/^-[a]*m$/.test(a[k])) { if (a[k].includes('a')) amendAll = true; msgs.push(a[++k]); }
-        else if (/^-[a]+$/.test(a[k])) amendAll = true;
+        else if (/^-[a]*m$/.test(a[k])) { if (a[k].includes('a')) all = true; msgs.push(a[++k]); }
+        else if (/^-[a]+$/.test(a[k]) || a[k] === '--all') all = true;
+        else if (a[k] === '--amend') amend = true;
+        else if (a[k] === '--no-edit') noEdit = true;
       }
-      if (amendAll) { const W = work(); for (const k of [...repo.index.keys()]) { if (W.has(k)) repo.index.set(k, W.get(k)); else repo.index.delete(k); } }
-      if (!msgs.length || msgs[0] == null) { io.err('error: no commit message given. Use -m "message" (editors are not available in the simulator)\n'); return 1; }
+      if (repo.unmerged.size) { io.err("error: Committing is not possible because you have unmerged files.\nhint: Fix them up in the work tree, and then use 'git add/rm <file>'\nhint: as appropriate to mark resolution and make a commit.\nfatal: Exiting because of an unresolved conflict.\n"); return 128; }
+      if (all) { const W = work(); for (const k of [...repo.index.keys()]) { if (W.has(k)) repo.index.set(k, W.get(k)); else repo.index.delete(k); } }
       const H = headTree(repo);
-      const same = H.size === repo.index.size && [...H].every(([k, v]) => repo.index.get(k) === v);
-      if (same) { CMDS.git.call(this, ['status'], { out: io.out, err: io.err }); return 1; }
-      const h = newHash(); const msg = msgs.join('\n\n');
-      repo.commits[h] = { hash: h, msg, tree: new Map(repo.index), parents: repo.head ? [repo.head] : [], time: tick(), author: 'Student <student@nst.edu>' };
-      const root1 = !repo.head; repo.head = h;
-      io.out('[main ' + (root1 ? '(root-commit) ' : '') + h.slice(0, 7) + '] ' + msg.split('\n')[0] + '\n' + diffStat(H, repo.index)); return 0;
+      let msg = msgs.length && msgs[0] != null ? msgs.join('\n\n') : null;
+      if (repo.merge) {
+        if (msg == null) msg = repo.merge.msg;
+        const parents = repo.merge.cherry ? [repo.head] : [repo.head, repo.merge.theirs];
+        const h = newCommit(repo.index, msg, parents, repo.merge.author); repo.merge = null; moveHead(repo, h);
+        io.out('[' + curName() + ' ' + short(h) + '] ' + subj(repo.commits[h]) + '\n'); return 0;
+      }
+      if (amend) {
+        if (!repo.head) { io.err('fatal: You have nothing to amend.\n'); return 128; }
+        const old = repo.commits[repo.head];
+        const h = newCommit(repo.index, msg != null ? msg : old.msg, old.parents, old.author); moveHead(repo, h);
+        io.out('[' + curName() + ' ' + short(h) + '] ' + subj(repo.commits[h]) + '\n Date: ' + new Date(old.time).toUTCString() + '\n' + diffStat(treeOf(old.parents[0]), repo.index)); return 0;
+      }
+      if (msg == null) { io.err('error: no commit message given. Use -m "message" (editors are not available in the simulator)\n'); return 1; }
+      if (sameTree(H, repo.index)) { CMDS.git.call(this, ['status'], { out: io.out, err: io.err }); return 1; }
+      const root1 = !repo.head;
+      const h = newCommit(repo.index, msg, [repo.head]); moveHead(repo, h);
+      io.out('[' + (repo.branch || 'detached HEAD') + ' ' + (root1 ? '(root-commit) ' : '') + short(h) + '] ' + subj(repo.commits[h]) + '\n' + diffStat(H, repo.index)); return 0;
     }
     case 'log': {
-      if (!repo.head) { io.err("fatal: your current branch 'main' does not have any commits yet\n"); return 128; }
-      const oneline = a.includes('--oneline'); let max = Infinity;
-      for (let k = 0; k < a.length; k++) { const m = /^-(\d+)$/.exec(a[k]) || /^-n(\d+)$/.exec(a[k]); if (m) max = +m[1]; if (a[k] === '-n') max = +a[++k]; if (a[k].startsWith('--max-count=')) max = +a[k].slice(12); }
-      let h = repo.head, n = 0, o = '';
-      while (h && n < max) {
-        const c = repo.commits[h];
-        const deco = []; if (h === repo.head) deco.push('HEAD -> main'); if (repo.remoteRef === h) deco.push('origin/main');
-        const d = deco.length ? ' (' + deco.join(', ') + ')' : '';
-        if (oneline) o += h.slice(0, 7) + d + ' ' + c.msg.split('\n')[0] + '\n';
-        else { const dt = new Date(c.time + 5.5 * 3600e3); o += (n ? '\n' : '') + 'commit ' + h + d + '\n' + (c.parents.length > 1 ? 'Merge: ' + c.parents.map(x => x.slice(0, 7)).join(' ') + '\n' : '') + 'Author: ' + c.author + '\nDate:   ' + dt.toUTCString().replace(' GMT', '') + ' +0530\n\n' + c.msg.split('\n').map(x => '    ' + x).join('\n') + '\n'; }
-        h = c.parents[0]; n++;
+      let oneline = false, all = false, graph = false, max = Infinity, firstParent = false; const refs = [];
+      for (let k = 0; k < a.length; k++) {
+        const x = a[k]; let m;
+        if (x === '--oneline') oneline = true; else if (x === '--all') all = true; else if (x === '--graph') graph = true; else if (x === '--decorate' || x === '--no-decorate') {}
+        else if (x === '--first-parent') firstParent = true;
+        else if ((m = /^-(\d+)$/.exec(x) || /^-n(\d+)$/.exec(x))) max = +m[1]; else if (x === '-n') max = +a[++k]; else if (x.startsWith('--max-count=')) max = +x.slice(12);
+        else if (x.startsWith('--pretty') || x.startsWith('--format') || x === '--stat') {}
+        else if (x === '--') break;
+        else if (!x.startsWith('-')) refs.push(x);
       }
+      if (!repo.head && !all && !refs.length) { io.err("fatal: your current branch '" + curName() + "' does not have any commits yet\n"); return 128; }
+      const include = [], exclude = [];
+      for (const r of refs) {
+        const rng = /^(.*)\.\.(.*)$/.exec(r);
+        if (rng) { const x = resolveRef(repo, rng[1] || 'HEAD'), y = resolveRef(repo, rng[2] || 'HEAD'); if (!x || !y) { io.err("fatal: ambiguous argument '" + r + "': unknown revision or path not in the working tree.\n"); return 128; } exclude.push(x); include.push(y); }
+        else { const h = resolveRef(repo, r); if (!h) { io.err("fatal: ambiguous argument '" + r + "': unknown revision or path not in the working tree.\n"); return 128; } include.push(h); }
+      }
+      if (all) include.push(...Object.values(repo.branches), ...Object.values(repo.remoteRefs), repo.head);
+      if (!include.length) include.push(repo.head);
+      const ex = new Set(); for (const h of exclude) for (const x of ancestors(repo.commits, h)) ex.add(x);
+      const seen = new Set(); const list = []; const stack = include.filter(Boolean);
+      while (stack.length) { const h = stack.pop(); if (!h || seen.has(h) || ex.has(h)) continue; seen.add(h); const c = repo.commits[h]; if (!c) continue; list.push(c); stack.push(...(firstParent ? c.parents.slice(0, 1) : c.parents)); }
+      list.sort((x, y) => y.time - x.time);
+      const decoOf = h => {
+        const d = [];
+        if (h === repo.head) d.push(repo.branch ? 'HEAD -> ' + repo.branch : 'HEAD');
+        for (const [r, v] of Object.entries(repo.remoteRefs).sort()) if (v === h) d.push(r);
+        for (const [b, v] of Object.entries(repo.branches).sort()) if (v === h && !(b === repo.branch && h === repo.head)) d.push(b);
+        return d.length ? ' (' + d.join(', ') + ')' : '';
+      };
+      let o = '';
+      list.slice(0, max).forEach((c, n) => {
+        const g = graph ? '* ' : '';
+        if (oneline) o += g + short(c.hash) + decoOf(c.hash) + ' ' + subj(c) + '\n';
+        else { const pad = graph ? '| ' : ''; const dt = new Date(c.time + 5.5 * 3600e3); o += (n ? pad + '\n' : '') + g + 'commit ' + c.hash + decoOf(c.hash) + '\n' + (c.parents.length > 1 ? pad + 'Merge: ' + c.parents.map(short).join(' ') + '\n' : '') + pad + 'Author: ' + c.author + '\n' + pad + 'Date:   ' + dt.toUTCString().replace(' GMT', '') + ' +0530\n' + pad + '\n' + c.msg.split('\n').map(x => pad + '    ' + x).join('\n') + '\n'; }
+      });
       io.out(o); return 0;
     }
-    case 'show': { if (!repo.head) { io.err('fatal: no commits\n'); return 128; } const c = repo.commits[repo.head]; io.out('commit ' + c.hash + '\nAuthor: ' + c.author + '\n\n    ' + c.msg + '\n\n' + diffStat(c.parents[0] ? repo.commits[c.parents[0]].tree : new Map(), c.tree)); return 0; }
+    case 'show': {
+      const spec = a.find(x => !x.startsWith('-')) || 'HEAD';
+      const cm = /^([^:]*):(.+)$/.exec(spec);
+      if (cm) { const h = resolveRef(repo, cm[1] || 'HEAD'); const t = h && treeOf(h); if (!t || !t.has(cm[2])) { io.err("fatal: path '" + cm[2] + "' does not exist in '" + (cm[1] || 'HEAD') + "'\n"); return 128; } io.out(t.get(cm[2])); return 0; }
+      const h = resolveRef(repo, spec); if (!h) { io.err("fatal: ambiguous argument '" + spec + "': unknown revision or path not in the working tree.\n"); return 128; }
+      const c = repo.commits[h]; io.out('commit ' + c.hash + '\n' + (c.parents.length > 1 ? 'Merge: ' + c.parents.map(short).join(' ') + '\n' : '') + 'Author: ' + c.author + '\n\n' + c.msg.split('\n').map(x => '    ' + x).join('\n') + '\n\n' + diffStat(treeOf(c.parents[0]), c.tree)); return 0;
+    }
     case 'diff': {
-      const cached = a.includes('--cached') || a.includes('--staged');
-      const A = cached ? headTree(repo) : repo.index; const B = cached ? repo.index : work();
+      const cached = a.includes('--cached') || a.includes('--staged'); const nameOnly = a.includes('--name-only');
+      const refs = a.filter(x => !x.startsWith('-'));
+      let A, B, workSide = false;
+      if (refs.length === 1 && /\.\./.test(refs[0])) { const [x, y] = refs[0].split(/\.\.\.?/); A = treeOf(resolveRef(repo, x || 'HEAD')); B = treeOf(resolveRef(repo, y || 'HEAD')); }
+      else if (refs.length >= 2 && resolveRef(repo, refs[0]) && resolveRef(repo, refs[1])) { A = treeOf(resolveRef(repo, refs[0])); B = treeOf(resolveRef(repo, refs[1])); }
+      else if (refs.length === 1 && resolveRef(repo, refs[0])) { A = treeOf(resolveRef(repo, refs[0])); B = cached ? repo.index : work(); workSide = !cached; }
+      else { A = cached ? headTree(repo) : repo.index; B = cached ? repo.index : work(); workSide = !cached; }
       let o = '';
-      for (const k of [...new Set([...A.keys(), ...(cached ? B.keys() : [])])].sort()) {
-        const x = A.get(k), y = B.get(k); if (x === y || (!cached && y === undefined && !A.has(k))) continue;
+      for (const k of [...new Set([...A.keys(), ...B.keys()])].sort()) {
+        const x = A.get(k), y = B.get(k); if (x === y || (workSide && x === undefined && !repo.index.has(k))) continue;
+        if (nameOnly) { o += k + '\n'; continue; }
         o += 'diff --git a/' + k + ' b/' + k + '\n--- ' + (x == null ? '/dev/null' : 'a/' + k) + '\n+++ ' + (y == null ? '/dev/null' : 'b/' + k) + '\n';
         o += splitLines(x || '').map(l => '-' + l + '\n').join('') + splitLines(y || '').map(l => '+' + l + '\n').join('');
       }
       io.out(o); return 0;
     }
-    case 'branch': io.out(repo.head ? '* main\n' : ''); return 0;
+    case 'branch': {
+      const flags = new Set(); const pos = []; let upTo = null;
+      for (let k = 0; k < a.length; k++) {
+        const x = a[k];
+        if (x.startsWith('--set-upstream-to=')) upTo = x.slice(18); else if (x === '-u' || x === '--set-upstream-to') upTo = a[++k];
+        else if (x === '--show-current' || x === '--list' || x === '--merged' || x === '--no-merged' || x === '--unset-upstream') flags.add(x);
+        else if (x === '--delete') flags.add('d'); else if (x === '--move') flags.add('m'); else if (x === '--all') flags.add('a'); else if (x === '--remotes') flags.add('r'); else if (x === '--verbose') flags.add('v');
+        else if (/^-[dDmMavrfc]+$/.test(x)) for (const ch of x.slice(1)) flags.add(ch);
+        else if (x.startsWith('-')) { io.err("error: unknown option `" + x.replace(/^-+/, '') + "'\n"); return 129; }
+        else pos.push(x);
+      }
+      if (flags.has('--show-current')) { if (repo.branch) io.out(repo.branch + '\n'); return 0; }
+      if (upTo) { const b = pos[0] || repo.branch; if (repo.remoteRefs[upTo] === undefined) { io.err("fatal: the requested upstream branch '" + upTo + "' does not exist\n"); return 128; } repo.upstream[b] = upTo; io.out("branch '" + b + "' set up to track '" + upTo + "'.\n"); return 0; }
+      if (flags.has('--unset-upstream')) { delete repo.upstream[pos[0] || repo.branch]; return 0; }
+      if (flags.has('d') || flags.has('D')) {
+        if (!pos.length) { io.err('fatal: branch name required\n'); return 128; }
+        let st = 0;
+        for (const b of pos) {
+          if (repo.branches[b] === undefined) { io.err("error: branch '" + b + "' not found\n"); st = 1; continue; }
+          if (b === repo.branch || (repo.rebase && repo.rebase.branch === b)) { io.err("error: cannot delete branch '" + b + "' used by worktree at '" + root + "'\n"); st = 1; continue; }
+          const h = repo.branches[b];
+          const up = repo.upstream[b] && repo.remoteRefs[repo.upstream[b]];
+          if (!flags.has('D') && !isAncestor(repo.commits, h, repo.head) && !(up && isAncestor(repo.commits, h, up))) { io.err("error: the branch '" + b + "' is not fully merged\nhint: If you are sure you want to delete it, run 'git branch -D " + b + "'\n"); st = 1; continue; }
+          delete repo.branches[b]; delete repo.upstream[b];
+          io.out('Deleted branch ' + b + ' (was ' + short(h) + ').\n');
+        }
+        return st;
+      }
+      if (flags.has('m') || flags.has('M')) {
+        const [x, y] = pos.length === 1 ? [repo.branch, pos[0]] : pos;
+        if (repo.branches[x] === undefined && !(x === repo.branch)) { io.err("error: refname refs/heads/" + x + " not found\nfatal: Branch rename failed\n"); return 128; }
+        if (repo.branches[y] !== undefined && !flags.has('M')) { io.err("fatal: a branch named '" + y + "' already exists\n"); return 128; }
+        repo.branches[y] = repo.branches[x]; delete repo.branches[x];
+        if (repo.upstream[x]) { repo.upstream[y] = repo.upstream[x]; delete repo.upstream[x]; }
+        if (repo.branch === x) repo.branch = y; return 0;
+      }
+      if (pos.length && !flags.has('--list') && !flags.has('a') && !flags.has('r') && !flags.has('--merged') && !flags.has('--no-merged')) {
+        const nm = pos[0]; const start = pos[1] ? resolveRef(repo, pos[1]) : repo.head;
+        if (!/^[A-Za-z0-9._\/-]+$/.test(nm) || nm.includes('..')) { io.err("fatal: '" + nm + "' is not a valid branch name\n"); return 128; }
+        if (repo.branches[nm] !== undefined && !flags.has('f')) { io.err("fatal: a branch named '" + nm + "' already exists\n"); return 128; }
+        if (!start) { io.err("fatal: not a valid object name: '" + (pos[1] || curName()) + "'\n"); return 128; }
+        repo.branches[nm] = start; if (pos[1] && repo.remoteRefs[pos[1]]) { repo.upstream[nm] = pos[1]; io.out("branch '" + nm + "' set up to track '" + pos[1] + "'.\n"); }
+        return 0;
+      }
+      let names = Object.keys(repo.branches).sort(cmpC);
+      if (flags.has('--merged')) names = names.filter(b => isAncestor(repo.commits, repo.branches[b], resolveRef(repo, pos[0] || 'HEAD')));
+      if (flags.has('--no-merged')) names = names.filter(b => !isAncestor(repo.commits, repo.branches[b], resolveRef(repo, pos[0] || 'HEAD')));
+      const rows = [];
+      if (!flags.has('r')) {
+        if (!repo.branch && repo.head) rows.push(['* ', repo.rebase ? '(no branch, rebasing ' + repo.rebase.branch + ')' : '(HEAD detached at ' + short(repo.head) + ')', repo.head]);
+        for (const b of names) rows.push([b === repo.branch ? '* ' : '  ', b, repo.branches[b]]);
+      }
+      if (flags.has('a') || flags.has('r')) for (const r of Object.keys(repo.remoteRefs).sort(cmpC)) rows.push(['  ', (flags.has('a') ? 'remotes/' : '') + r, repo.remoteRefs[r]]);
+      const w = Math.max(0, ...rows.map(r => r[1].length));
+      for (const [mk, nm, h] of rows) {
+        if (flags.has('v')) { const up = repo.upstream[nm]; let tr = ''; if (up && flags.has('v') && repo.remoteRefs[up]) { const ah = countOnly(repo.commits, h, repo.remoteRefs[up]), bh = countOnly(repo.commits, repo.remoteRefs[up], h); const parts = []; if (ah) parts.push('ahead ' + ah); if (bh) parts.push('behind ' + bh); if (parts.length) tr = '[' + parts.join(', ') + '] '; } io.out(mk + nm.padEnd(w) + ' ' + short(h) + ' ' + tr + subj(repo.commits[h]) + '\n'); }
+        else io.out(mk + nm + '\n');
+      }
+      return 0;
+    }
+    case 'merge': {
+      if (a.includes('--abort')) {
+        if (!repo.merge) { io.err('fatal: There is no merge to abort (MERGE_HEAD missing).\n'); return 128; }
+        resetHard(repo.head); return 0;
+      }
+      if (a.includes('--continue')) return CMDS.git.call(this, ['commit', '--no-edit'], io);
+      if (repo.merge || repo.unmerged.size) { if (blockedByConflicts('Merging')) return 128; io.err('fatal: You have not concluded your merge (MERGE_HEAD exists).\nPlease, commit your changes before you merge.\n'); return 128; }
+      let msg = null; const pos = []; let noff = false, ffOnly = false;
+      for (let k = 0; k < a.length; k++) { const x = a[k]; if (x === '-m') msg = a[++k]; else if (x === '--no-ff') noff = true; else if (x === '--ff-only') ffOnly = true; else if (x === '--ff' || x === '--no-edit') {} else if (!x.startsWith('-')) pos.push(x); }
+      if (!pos.length) { const up = upstreamOf(repo.branch); if (!up) { io.err('fatal: No remote for the current branch.\n'); return 128; } pos.push(up); }
+      const label = pos[0]; const target = resolveRef(repo, label);
+      const into = repo.branch && repo.branch !== 'main' && repo.branch !== 'master' ? ' into ' + repo.branch : '';
+      const def = (repo.remoteRefs[label] !== undefined ? "Merge remote-tracking branch '" + label + "'" : repo.branches[label] !== undefined ? "Merge branch '" + label + "'" : "Merge commit '" + label + "'") + into;
+      return doMerge(target, label, msg || def, { noff, ffOnly });
+    }
+    case 'rebase': {
+      if (a.includes('-i') || a.includes('--interactive')) { io.err('error: interactive rebase needs an editor, which the simulator does not have.\nUse a plain `git rebase <branch>` here (for exams: know that -i lets you pick/squash/reword/drop commits).\n'); return 1; }
+      if (a.includes('--abort')) {
+        if (!repo.rebase) { io.err('fatal: No rebase in progress?\n'); return 128; }
+        const rb = repo.rebase; repo.rebase = null; repo.unmerged = new Set();
+        resetHard(rb.origHead); repo.branch = rb.branch; repo.branches[rb.branch] = rb.origHead; repo.head = rb.origHead; return 0;
+      }
+      if (a.includes('--continue') || a.includes('--skip')) {
+        if (!repo.rebase) { io.err('fatal: No rebase in progress?\n'); return 128; }
+        if (a.includes('--skip')) { repo.unmerged = new Set(); resetHard(repo.head); repo.rebase.current = null; return rebaseStep(); }
+        if (repo.unmerged.size) { io.err('error: you must edit all merge conflicts and then\nmark them as resolved using git add\n' + [...repo.unmerged].map(k => k + ': needs merge\n').join('')); return 1; }
+        if (hasTrackedChanges() && sameTree(headTree(repo), repo.index)) { io.err('You must edit all merge conflicts and then\nmark them as resolved using git add\n'); return 1; }
+        const cur = repo.rebase.current && repo.commits[repo.rebase.current];
+        if (cur) {
+          if (sameTree(headTree(repo), repo.index)) { io.err("No changes - did you forget to use 'git add'?\nIf there is nothing left to stage, chances are that something else\nalready introduced the same changes; you might want to skip this patch.\n\nhint: Resolve all conflicts manually, mark them as resolved with\nhint: \"git add/rm <conflicted_files>\", then run \"git rebase --continue\".\n"); return 1; }
+          const h = newCommit(repo.index, cur.msg, [repo.head], cur.author); repo.head = h;
+          io.err('[detached HEAD ' + short(h) + '] ' + subj(cur) + '\n');
+        }
+        repo.rebase.current = null;
+        return rebaseStep();
+      }
+      const pos = a.filter(x => !x.startsWith('-'));
+      if (pos[1]) { const st = CMDS.git.call(this, ['switch', pos[1]], io); if (st) return st; }
+      let up = pos[0];
+      if (!up) { up = upstreamOf(repo.branch); if (!up) { io.err('There is no tracking information for the current branch.\nPlease specify which branch you want to rebase against.\n\n    git rebase <branch>\n'); return 1; } }
+      return startRebase(up, resolveRef(repo, up));
+    }
+    case 'cherry-pick': {
+      if (a.includes('--abort')) { if (!repo.merge || !repo.merge.cherry) { io.err('error: no cherry-pick or revert in progress\n'); return 128; } resetHard(repo.head); return 0; }
+      if (a.includes('--continue')) return CMDS.git.call(this, ['commit', '--no-edit'], io);
+      if (blockedByConflicts('Cherry-picking')) return 128;
+      let st = 0;
+      for (const spec of a.filter(x => !x.startsWith('-'))) {
+        const h = resolveRef(repo, spec); if (!h) { io.err('fatal: bad revision \'' + spec + '\'\n'); return 128; }
+        const c = repo.commits[h]; const H = headTree(repo);
+        const r = mergeTrees(treeOf(c.parents[0]), H, c.tree, 'HEAD', short(h) + ' (' + subj(c) + ')');
+        const dirty = dirtyAmong(touchedBetween(H, r.work)); if (dirty.length) { io.err('error: your local changes would be overwritten by cherry-pick.\nhint: commit your changes or stash them to proceed.\nfatal: cherry-pick failed\n'); return 128; }
+        applyTrees(H, r.tree, r.work);
+        if (r.conflicts.length) { repo.unmerged = new Set(r.conflicts.map(x => x.path)); repo.merge = { cherry: true, msg: c.msg, author: c.author }; io.out(conflictReport(r.conflicts)); io.err('error: could not apply ' + short(h) + '... ' + subj(c) + '\nhint: After resolving the conflicts, mark them with\nhint: "git add/rm <pathspec>", then run\nhint: "git cherry-pick --continue".\n'); return 1; }
+        if (sameTree(r.tree, H)) { io.err('The previous cherry-pick is now empty, possibly due to conflict resolution.\n'); st = 1; continue; }
+        const nh = newCommit(r.tree, c.msg, [repo.head], c.author); moveHead(repo, nh);
+        io.out('[' + curName() + ' ' + short(nh) + '] ' + subj(c) + '\n' + diffStat(H, r.tree));
+      }
+      return st;
+    }
+    case 'stash': {
+      const op = a[0] && !a[0].startsWith('-') ? a[0] : 'push';
+      if (op === 'push' || op === 'save') {
+        if (!repo.head) { io.err('You do not have the initial commit yet\n'); return 1; }
+        if (!hasTrackedChanges()) { io.out('No local changes to save\n'); return 0; }
+        const W = work(), H = headTree(repo);
+        const wt = new Map(); for (const k of new Set([...H.keys(), ...repo.index.keys()])) { if (W.has(k)) wt.set(k, W.get(k)); }
+        const mi = a.indexOf('-m'); const label = mi >= 0 ? 'On ' + curName() + ': ' + a[mi + 1] : 'WIP on ' + curName() + ': ' + short(repo.head) + ' ' + subj(repo.commits[repo.head]);
+        repo.stash.unshift({ base: repo.head, work: wt, index: new Map(repo.index), label });
+        applyTrees(new Map([...wt]), H); repo.index = new Map(H);
+        // remove files that were only added to the index
+        for (const k of wt.keys()) if (!H.has(k)) { const r = this.fs.resolve(root + '/' + k, '/'); if (r.node) r.parent.children.delete(r.name); }
+        io.out('Saved working directory and index state ' + label + '\n'); return 0;
+      }
+      if (op === 'list') { repo.stash.forEach((s, i) => io.out('stash@{' + i + '}: ' + s.label + '\n')); return 0; }
+      if (op === 'drop' || op === 'clear') { if (!repo.stash.length) { io.err('No stash entries found.\n'); return 1; } if (op === 'clear') repo.stash = []; else { repo.stash.shift(); io.out('Dropped refs/stash@{0}\n'); } return 0; }
+      if (op === 'pop' || op === 'apply') {
+        const s = repo.stash[0]; if (!s) { io.err('No stash entries found.\n'); return 1; }
+        const H = headTree(repo), Bt = treeOf(s.base);
+        const r = mergeTrees(Bt, H, s.work, 'Updated upstream', 'Stashed changes');
+        const dirty = dirtyAmong(touchedBetween(H, r.work)); if (dirty.length) { io.err('error: Your local changes to the following files would be overwritten by merge:\n' + dirty.map(k => '\t' + k + '\n').join('') + 'Please commit your changes or stash them before you merge.\nAborting\n'); return 1; }
+        const put = new Map(), rm = new Map();
+        for (const k of new Set([...H.keys(), ...r.work.keys()])) { if (r.work.get(k) === H.get(k)) continue; if (r.work.has(k)) put.set(k, r.work.get(k)); else rm.set(k, ''); }
+        setWorktree(this, root, rm, put);
+        for (const k of put.keys()) if (!H.has(k)) repo.index.set(k, put.get(k));
+        for (const k of rm.keys()) repo.index.delete(k);
+        if (r.conflicts.length) { repo.unmerged = new Set(r.conflicts.map(c => c.path)); io.out(conflictReport(r.conflicts)); io.err('The stash entry is kept in case you need it again.\n'); return 1; }
+        CMDS.git.call(this, ['status'], { out: io.out, err: io.err });
+        if (op === 'pop') { repo.stash.shift(); io.out('Dropped refs/stash@{0} (' + hex(repo.stash.length + 99) + ')\n'); }
+        return 0;
+      }
+      io.err("error: unknown subcommand: '" + op + "'\n"); return 129;
+    }
+    case 'rev-parse': {
+      let abbrev = false, sh = false;
+      for (const x of a) {
+        if (x === '--abbrev-ref') { abbrev = true; continue; } if (x === '--short') { sh = true; continue; }
+        if (x === '--show-toplevel') { io.out(root + '\n'); continue; } if (x === '--is-inside-work-tree') { io.out('true\n'); continue; }
+        if (abbrev && x === 'HEAD') { io.out(curName() + '\n'); continue; }
+        if (abbrev && /@\{u(pstream)?\}$/.test(x)) { const up = upstreamOf(repo.branch); if (!up) { io.err('fatal: no upstream configured for branch \'' + curName() + "'\n"); return 128; } io.out(up + '\n'); continue; }
+        const h = resolveRef(repo, x); if (!h) { io.err("fatal: ambiguous argument '" + x + "': unknown revision or path not in the working tree.\n"); return 128; }
+        io.out((sh ? short(h) : h) + '\n');
+      }
+      return 0;
+    }
+    case 'merge-base': { const pos = a.filter(x => !x.startsWith('-')); const h = mergeBase(repo.commits, resolveRef(repo, pos[0]), resolveRef(repo, pos[1])); if (a.includes('--is-ancestor')) return isAncestor(repo.commits, resolveRef(repo, pos[0]), resolveRef(repo, pos[1])) ? 0 : 1; if (!h) return 1; io.out(h + '\n'); return 0; }
     case 'remote': {
       if (a[0] === 'add') {
         const [, nm, url] = a; if (!nm || !url) { io.err('usage: git remote add <name> <url>\n'); return 129; }
         if (repo.remotes[nm]) { io.err('error: remote ' + nm + ' already exists.\n'); return 3; }
-        repo.remotes[nm] = url; if (!this.fs.remotes[url]) this.fs.remotes[url] = { commits: {}, head: null, created: true }; return 0;
+        repo.remotes[nm] = url; if (!this.fs.remotes[url]) this.fs.remotes[url] = { commits: {}, head: null, branches: {}, created: true }; return 0;
       }
-      if (a[0] === 'remove' || a[0] === 'rm') { delete repo.remotes[a[1]]; return 0; }
-      if (a[0] === 'set-url') { repo.remotes[a[1]] = a[2]; if (!this.fs.remotes[a[2]]) this.fs.remotes[a[2]] = { commits: {}, head: null }; return 0; }
+      if (a[0] === 'remove' || a[0] === 'rm') { delete repo.remotes[a[1]]; for (const k of Object.keys(repo.remoteRefs)) if (k.startsWith(a[1] + '/')) setRemoteRef(repo, k, null); return 0; }
+      if (a[0] === 'set-url') { repo.remotes[a[1]] = a[2]; if (!this.fs.remotes[a[2]]) this.fs.remotes[a[2]] = { commits: {}, head: null, branches: {} }; return 0; }
+      if (a[0] === 'show') { const u = repo.remotes[a[1] || 'origin']; if (!u) { io.err("fatal: '" + a[1] + "' does not appear to be a git repository\n"); return 128; } io.out('* remote ' + (a[1] || 'origin') + '\n  Fetch URL: ' + u + '\n  Push  URL: ' + u + '\n  HEAD branch: main\n'); return 0; }
       for (const [k, v] of Object.entries(repo.remotes)) io.out(a.includes('-v') ? k + '\t' + v + ' (fetch)\n' + k + '\t' + v + ' (push)\n' : k + '\n');
       return 0;
     }
     case 'fetch': case 'pull': {
-      const url = repo.remotes.origin;
-      if (!url) { io.err(sub === 'pull' ? 'There is no tracking information for the current branch.\n' : "fatal: 'origin' does not appear to be a git repository\n"); return 1; }
+      let rebase = false, ffOnly = false; const pos = [];
+      for (const x of a) { if (x === '--rebase' || x === '-r') rebase = true; else if (x === '--no-rebase') rebase = false; else if (x === '--ff-only') ffOnly = true; else if (x === '--all' || x === '--prune' || x === '-p') {} else if (!x.startsWith('-')) pos.push(x); }
+      const rn = pos[0] || (repo.upstream[repo.branch] ? repo.upstream[repo.branch].split('/')[0] : 'origin');
+      const url = repo.remotes[rn];
+      if (!url) { io.err(sub === 'pull' && !pos[0] ? 'There is no tracking information for the current branch.\nPlease specify which branch you want to merge with.\n\n    git pull <remote> <branch>\n' : "fatal: '" + rn + "' does not appear to be a git repository\nfatal: Could not read from remote repository.\n"); return 1; }
       const remote = this.fs.remotes[url];
       if (!remote) { io.err("fatal: repository '" + url + "' not found\n"); return 128; }
       Object.assign(repo.commits, remote.commits);
-      const oldRef = repo.remoteRef; repo.remoteRef = remote.head;
-      if (sub === 'fetch') { if (oldRef !== remote.head) io.err('From ' + url + '\n   ' + (oldRef || '0000000').slice(0, 7) + '..' + (remote.head || '').slice(0, 7) + '  main       -> origin/main\n'); return 0; }
-      if (!remote.head || isAncestor(repo.commits, remote.head, repo.head)) { io.out('Already up to date.\n'); return 0; }
-      io.err('From ' + url + '\n * branch            main       -> FETCH_HEAD\n');
-      const H = headTree(repo), R = new Map(repo.commits[remote.head].tree), W = work();
-      // local uncommitted changes that would be overwritten
-      const touched = [...new Set([...H.keys(), ...R.keys()])].filter(k => H.get(k) !== R.get(k));
-      const dirty = touched.filter(k => (W.get(k) !== H.get(k)) || (repo.index.get(k) !== H.get(k)));
-      if (dirty.length) { io.err('error: Your local changes to the following files would be overwritten by merge:\n' + dirty.map(k => '\t' + k + '\n').join('') + 'Please commit your changes or stash them before you merge.\nAborting\n'); return 1; }
-      if (isAncestor(repo.commits, repo.head, remote.head)) {
-        io.out('Updating ' + (repo.head || '').slice(0, 7) + '..' + remote.head.slice(0, 7) + '\nFast-forward\n' + diffStat(H, R));
-        setWorktree(this, root, new Map([...H].filter(([k]) => !R.has(k))), new Map([...R].filter(([k, v]) => H.get(k) !== v)));
-        for (const k of touched) { if (R.has(k)) repo.index.set(k, R.get(k)); else repo.index.delete(k); }
-        repo.head = remote.head; return 0;
-      }
-      // diverged: three-way merge
-      let base = null; { const anc = new Set(); const st = [repo.head]; while (st.length) { const h = st.pop(); if (!h || anc.has(h)) continue; anc.add(h); st.push(...repo.commits[h].parents); } const q = [remote.head]; const seen = new Set(); while (q.length) { const h = q.shift(); if (!h || seen.has(h)) continue; seen.add(h); if (anc.has(h)) { base = h; break; } q.push(...repo.commits[h].parents); } }
-      const B = base ? repo.commits[base].tree : new Map(); const M = new Map(H); const conflicts = [];
-      for (const k of new Set([...B.keys(), ...R.keys(), ...H.keys()])) {
-        const b = B.get(k), r = R.get(k), h = H.get(k);
-        if (r === b) continue; if (h === b) { if (r == null) M.delete(k); else M.set(k, r); continue; }
-        if (h !== r) conflicts.push(k);
-      }
-      if (conflicts.length) { io.out(conflicts.map(k => 'CONFLICT (content): Merge conflict in ' + k + '\n').join('') + 'Automatic merge failed; fix conflicts and then commit the result.\n(Simulator note: avoid editing the same file a teammate changed — pull before you edit.)\n'); return 1; }
-      const h = newHash();
-      repo.commits[h] = { hash: h, msg: "Merge branch 'main' of " + url, tree: M, parents: [repo.head, remote.head], time: tick(), author: 'Student <student@nst.edu>' };
-      setWorktree(this, root, new Map([...H].filter(([k]) => !M.has(k))), new Map([...M].filter(([k, v]) => H.get(k) !== v)));
-      repo.index = new Map(M); repo.head = h;
-      io.out("Merge made by the 'ort' strategy.\n" + diffStat(H, M)); return 0;
+      let fetchMsg = '';
+      for (const [b, h] of Object.entries(remote.branches)) { const k = rn + '/' + b; const old = repo.remoteRefs[k]; if (old !== h) { fetchMsg += old ? '   ' + short(old) + '..' + short(h) + '  ' + b.padEnd(10) + ' -> ' + k + '\n' : ' * [new branch]      ' + b.padEnd(10) + ' -> ' + k + '\n'; setRemoteRef(repo, k, h); } }
+      for (const k of Object.keys(repo.remoteRefs)) if (k.startsWith(rn + '/') && a.includes('--prune') && remote.branches[k.slice(rn.length + 1)] === undefined) { fetchMsg += ' - [deleted]         (none)     -> ' + k + '\n'; setRemoteRef(repo, k, null); }
+      if (fetchMsg) io.err('From ' + url + '\n' + fetchMsg);
+      if (sub === 'fetch') return 0;
+      if (blockedByConflicts('Pulling')) return 128;
+      const rb = pos[1] || (repo.upstream[repo.branch] ? repo.upstream[repo.branch].slice(rn.length + 1) : (remote.branches[repo.branch] !== undefined ? repo.branch : null));
+      if (!rb) { io.err('There is no tracking information for the current branch.\nPlease specify which branch you want to merge with.\n\n    git pull ' + rn + ' <branch>\n\nIf you wish to set tracking information for this branch you can do so with:\n\n    git branch --set-upstream-to=' + rn + '/<branch> ' + curName() + '\n'); return 1; }
+      const target = remote.branches[rb];
+      if (target === undefined) { io.err("fatal: couldn't find remote ref " + rb + '\n'); return 1; }
+      if (!fetchMsg) io.err('From ' + url + '\n * branch            ' + rb.padEnd(10) + ' -> FETCH_HEAD\n');
+      if (rebase) return startRebase(rn + '/' + rb, target);
+      return doMerge(target, rn + '/' + rb, "Merge branch '" + rb + "' of " + url, { ffOnly });
     }
     case 'push': {
-      const pos = a.filter(x => !x.startsWith('-'));
-      const rn = pos[0] || 'origin'; const url = repo.remotes[rn];
-      if (!url) { io.err(Object.keys(repo.remotes).length ? "fatal: '" + rn + "' does not appear to be a git repository\n" : 'fatal: No configured push destination.\nEither specify the URL from the command-line or configure a remote repository using\n\n    git remote add <name> <url>\n\nand then push using the remote name\n\n    git push <name>\n'); return 128; }
+      let force = false, lease = false, setUp = false, del = false; const pos = [];
+      for (const x of a) {
+        if (x === '-f' || x === '--force') force = true; else if (x === '--force-with-lease' || x.startsWith('--force-with-lease=')) lease = true;
+        else if (x === '-u' || x === '--set-upstream') setUp = true; else if (x === '-d' || x === '--delete') del = true; else if (x === '--all' || x === '--tags') {}
+        else if (x.startsWith('-')) { io.err("error: unknown option `" + x.replace(/^-+/, '') + "'\n"); return 129; }
+        else pos.push(x);
+      }
+      const up = upstreamOf(repo.branch);
+      const rn = pos[0] || (up ? up.split('/')[0] : 'origin'); const url = repo.remotes[rn];
+      if (!url) { io.err(Object.keys(repo.remotes).length ? "fatal: '" + rn + "' does not appear to be a git repository\nfatal: Could not read from remote repository.\n" : 'fatal: No configured push destination.\nEither specify the URL from the command-line or configure a remote repository using\n\n    git remote add <name> <url>\n\nand then push using the remote name\n\n    git push <name>\n'); return 128; }
       const remote = this.fs.remotes[url];
       if (!remote) { io.err("remote: Repository not found.\nfatal: repository '" + url + "' not found\n"); return 128; }
-      if (!repo.head) { io.err('error: src refspec main does not match any\nerror: failed to push some refs to \'' + url + "'\n"); return 1; }
-      if (remote.head === repo.head) { io.err('Everything up-to-date\n'); return 0; }
-      if (remote.head && !isAncestor(repo.commits, remote.head, repo.head)) { io.err('To ' + url + "\n ! [rejected]        main -> main (fetch first)\nerror: failed to push some refs to '" + url + "'\nhint: Updates were rejected because the remote contains work that you do not\nhint: have locally. This is usually caused by another repository pushing to\nhint: the same ref. Integrate the remote changes (e.g.\nhint: 'git pull') before pushing again.\n"); return 1; }
-      const old = remote.head;
-      Object.assign(remote.commits, repo.commits); remote.head = repo.head; repo.remoteRef = repo.head;
-      io.err('Enumerating objects: 5, done.\nWriting objects: 100% (3/3), done.\nTo ' + url + '\n   ' + (old ? old.slice(0, 7) + '..' + repo.head.slice(0, 7) + '  main -> main' : ' * [new branch]      main -> main') + '\n' + (a.includes('-u') || a.includes('--set-upstream') ? "branch 'main' set up to track 'origin/main'.\n" : ''));
-      return 0;
+      let specs = pos.slice(1);
+      if (!specs.length) {
+        if (!repo.branch) { io.err('fatal: You are not currently on a branch.\nTo push the history leading to the current (detached HEAD)\nstate now, use\n\n    git push ' + rn + ' HEAD:<name-of-remote-branch>\n'); return 128; }
+        if (!up && !setUp) { io.err('fatal: The current branch ' + repo.branch + ' has no upstream branch.\nTo push the current branch and set the remote as upstream, use\n\n    git push --set-upstream ' + rn + ' ' + repo.branch + '\n\nTo have this happen automatically for branches without a tracking\nupstream, see \'push.autoSetupRemote\' in \'git help config\'.\n'); return 128; }
+        specs = [up ? repo.branch + ':' + up.slice(rn.length + 1) : repo.branch];
+      }
+      let st = 0, report = '';
+      for (let spec of specs) {
+        let plus = false; if (spec.startsWith('+')) { plus = true; spec = spec.slice(1); }
+        let [src, dst] = spec.includes(':') ? spec.split(':') : [spec, spec];
+        if (del) { dst = src; src = ''; }
+        if (src === 'HEAD') src = repo.branch || 'HEAD';
+        if (dst === 'HEAD') dst = repo.branch;
+        if (src === '') {
+          if (remote.branches[dst] === undefined) { io.err("error: unable to delete '" + dst + "': remote ref does not exist\nerror: failed to push some refs to '" + url + "'\n"); st = 1; continue; }
+          delete remote.branches[dst]; if (dst === 'main') remote.head = null; setRemoteRef(repo, rn + '/' + dst, null);
+          report += ' - [deleted]         ' + dst + '\n'; continue;
+        }
+        const h = resolveRef(repo, src);
+        if (!h) { io.err('error: src refspec ' + src + ' does not match any\nerror: failed to push some refs to \'' + url + "'\n"); st = 1; continue; }
+        const old = remote.branches[dst];
+        const known = repo.remoteRefs[rn + '/' + dst];
+        if (old === h) { if (setUp && repo.branches[src] !== undefined) repo.upstream[src] = rn + '/' + dst; continue; }
+        let forced = false;
+        if (old && !isAncestor(repo.commits, old, h)) {
+          if (lease && !force && !plus) {
+            if (known !== old) { io.err('To ' + url + '\n ! [rejected]        ' + src + ' -> ' + dst + ' (stale info)\nerror: failed to push some refs to \'' + url + "'\n"); st = 1; continue; }
+            forced = true;
+          } else if (force || plus) forced = true;
+          else {
+            const why = known === old ? 'non-fast-forward' : 'fetch first';
+            io.err('To ' + url + '\n ! [rejected]        ' + src + ' -> ' + dst + ' (' + why + ")\nerror: failed to push some refs to '" + url + "'\n" + (why === 'fetch first' ? "hint: Updates were rejected because the remote contains work that you do not\nhint: have locally. This is usually caused by another repository pushing to\nhint: the same ref. Integrate the remote changes (e.g.\nhint: 'git pull ...') before pushing again.\n" : "hint: Updates were rejected because the tip of your current branch is behind\nhint: its remote counterpart. If you want to integrate the remote changes,\nhint: use 'git pull' before pushing again.\n"));
+            st = 1; continue;
+          }
+        }
+        Object.assign(remote.commits, repo.commits);
+        remote.branches[dst] = h; if (dst === 'main') remote.head = h;
+        (remote.pushLog = remote.pushLog || []).push({ branch: dst, from: old || null, to: h, forced, lease: lease && forced });
+        setRemoteRef(repo, rn + '/' + dst, h);
+        report += old ? (forced ? ' + ' + short(old) + '...' + short(h) + ' ' + src + ' -> ' + dst + ' (forced update)\n' : '   ' + short(old) + '..' + short(h) + '  ' + src + ' -> ' + dst + '\n') : ' * [new branch]      ' + src + ' -> ' + dst + '\n';
+        if (setUp && repo.branches[src] !== undefined) { repo.upstream[src] = rn + '/' + dst; report += "branch '" + src + "' set up to track '" + rn + '/' + dst + "'.\n"; }
+      }
+      if (!report && !st) io.err('Everything up-to-date\n');
+      else if (report) io.err('Enumerating objects: 5, done.\nWriting objects: 100% (3/3), done.\nTo ' + url + '\n' + report);
+      return st;
     }
     default: io.err("git: '" + sub + "' is not a git command (or not supported by the simulator). See 'git help'.\n"); return 1;
   }
@@ -1420,24 +2595,59 @@ function makeCommit(store, files, msg, parent, author) {
   store.head = h; return h;
 }
 function makeLocalRepo(fs, dir, commitsSpec, opts) {
-  // commitsSpec: [{msg, files:{path:content}}] cumulative trees
+  // commitsSpec: [{msg, files:{path:content}, del:[paths]}] cumulative trees on main
   const d = fs.mkdirs(dir); const g = new Node('dir', 0o755);
-  const repo = { commits: {}, head: null, index: new Map(), remotes: {}, remoteRef: null };
+  const repo = newRepo();
   let tree = {};
   for (const c of commitsSpec) { tree = Object.assign({}, tree, c.files); for (const k of c.del || []) delete tree[k]; makeCommit(repo, tree, c.msg, repo.head, c.author); }
+  if (repo.head) repo.branches.main = repo.head;
   repo.index = new Map(Object.entries(tree));
   for (const [p, c] of Object.entries(tree)) fs.put(dir + '/' + p, c);
   g.git = repo; g.children.set('HEAD', Object.assign(new Node('file', 0o644), { content: 'ref: refs/heads/main\n' })); d.children.set('.git', g);
   return repo;
 }
 function makeRemote(fs, url, commitsSpec) {
-  const r = { commits: {}, head: null }; let tree = {};
+  const r = { commits: {}, head: null, branches: {} }; let tree = {};
   for (const c of commitsSpec) { tree = Object.assign({}, tree, c.files); for (const k of c.del || []) delete tree[k]; makeCommit(r, tree, c.msg, r.head, c.author); }
+  if (r.head) r.branches.main = r.head;
   fs.remotes[url] = r; return r;
 }
 function addRemoteCommit(remote, files, msg, author) {
   const tree = Object.assign({}, Object.fromEntries(remote.head ? remote.commits[remote.head].tree : []), files);
-  return makeCommit(remote, tree, msg, remote.head, author);
+  const h = makeCommit(remote, tree, msg, remote.head, author); if (remote.branches) remote.branches.main = h; return h;
+}
+// commit onto any branch of a local repo or remote store (does not touch the worktree)
+function commitOn(store, branch, files, msg, author, del) {
+  if (!store.branches) store.branches = {};
+  if (store.branches.main === undefined && store.head && (store.branch === undefined || store.branch === 'main')) store.branches.main = store.head;
+  const tip = store.branches[branch];
+  const tree = Object.assign({}, Object.fromEntries(tip ? store.commits[tip].tree : []), files);
+  for (const k of del || []) delete tree[k];
+  const keepHead = store.head;
+  const h = makeCommit(store, tree, msg, tip, author);
+  store.branches[branch] = h;
+  const isCur = store.branch !== undefined ? store.branch === branch : branch === 'main';
+  store.head = isCur ? h : keepHead;
+  return h;
+}
+function branchFrom(store, name, from) { store.branches[name] = store.branches[from] !== undefined ? store.branches[from] : from; return store.branches[name]; }
+// make the worktree + index match the checked-out commit (use after building history in setup)
+function syncWorktree(fs, dir, repo) {
+  const d = fs.get(dir, HOME);
+  for (const k of [...d.children.keys()]) if (k !== '.git') d.children.delete(k);
+  const t = repo.head ? repo.commits[repo.head].tree : new Map();
+  for (const [p, c] of t) fs.put(dir + '/' + p, c);
+  repo.index = new Map(t);
+}
+function cloneInto(fs, dir, url) {
+  // like `git clone url dir` done before the exercise starts
+  const remote = normRemote(fs.remotes[url]);
+  const repo = makeLocalRepo(fs, dir, []);
+  Object.assign(repo.commits, remote.commits); repo.remotes.origin = url;
+  for (const [b, h] of Object.entries(remote.branches)) setRemoteRef(repo, 'origin/' + b, h);
+  repo.head = remote.head; repo.branches.main = remote.head; repo.upstream.main = 'origin/main';
+  syncWorktree(fs, dir, repo);
+  return repo;
 }
 
 function inspector(fs, initial, script, output) {
@@ -1460,6 +2670,9 @@ function inspector(fs, initial, script, output) {
     tree: (r, h) => r && (h || r.head) ? r.commits[h || r.head].tree : new Map(),
     chain: (r) => { const out = []; let h = r && r.head; while (h) { out.push(r.commits[h]); h = r.commits[h].parents[0]; } return out; },
     usedCmd: re => re.test(script.replace(/#.*$/gm, '')),
+    procs: () => fs.procs,
+    proc: pid => fs.proc(pid),
+    alive: comm => fs.procs.some(p => p.comm === comm),
     walk: p => { const n = fs.get(p, HOME); const out = []; const w = (x, pre) => { for (const [k, c] of x.children) { out.push(pre + k); if (c.type === 'dir') w(c, pre + k + '/'); } }; if (n && n.type === 'dir') w(n, ''); return out.sort(cmpC); }
   };
   return H;
@@ -1479,5 +2692,6 @@ function runQuestion(q, script) {
 }
 
 G.SAI = { FS, Shell, Node, HOME, can, modeStr, cmpC, runQuestion, inspector, makeLocalRepo, makeRemote, addRemoteCommit, makeCommit, parseMode, lex, parse,
+  commitOn, branchFrom, syncWorktree, cloneInto, normRepo, resolveRef, isAncestor, merge3, SIGNAMES,
   reset() { hashSeed = 4242; clock = Date.UTC(2026, 11, 7, 4, 30, 0); } };
 })(typeof window !== 'undefined' ? window : globalThis);

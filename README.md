@@ -1,12 +1,13 @@
 # S&AI Practice Lab: CLI, Permissions & Git
 
-Practice for the **S&AI (System and AI Essentials)** coding questions, Medium and Hard level.
+Practice for the **S&AI (System and AI Essentials)** coding questions at Medium and Hard level, plus an Expert tier that goes beyond the exam.
 Write Bash scripts in your browser and get them graded on the final state of the files,
 the same way the exam grades them.
 
-All 14 questions are original. They follow the patterns of the course's Medium and Hard
+All 20 questions are original. The Medium and Hard ones follow the patterns of the course's
 questions: file management, hidden files, `find` and `grep` hunts, `chmod` puzzles,
-and Git workflows.
+and Git workflows. The Expert ones add processes and signals, job control, Git branches with
+merge and rebase conflicts, `find -exec`, `umask`, and `awk`.
 
 ## How to use it
 
@@ -61,6 +62,16 @@ Your code and solved questions are saved in your own browser, so each person's p
 - Hospital Census Lockdown: permissions described in words, 12 steps in order, wildcard purge
 - Farewell Fest Memory Box: spaces in names, a `-dash` file, hidden files, wildcard traps
 
+**Expert**
+- Runaway Lab Server: find PIDs with `ps`/`pgrep`, `SIGHUP` only the nginx master, stop a
+  supervisor before its child, `kill -9` a process that ignores `SIGTERM`, check a PID with `kill -0`
+- Night Shift Job Control: `&`, `$!`, `jobs -l`, `kill %2`, `kill -STOP`, `ps -o stat=`
+- Rebase the Login Feature: `git rebase` with a conflict, `--continue`, `push --force-with-lease`,
+  fast-forward merge, deleting local and remote branches
+- Hotfix Merge Conflict: fast-forward vs. merge commit, resolving a conflict, `branch -d` vs. `-D`
+- Security Sweep with find: `find -perm`, `-exec chmod`, `-empty ! -name … -delete`, `umask 027`
+- Log Forensics with awk: field filters, sums, counting with arrays, `sort | uniq -c | sort -rn`
+
 ## About the simulator
 
 Your scripts run in a Bash and Git simulator written in JavaScript, entirely inside your browser.
@@ -68,14 +79,29 @@ You work as a normal user (not root), so permissions behave like on Linux. For e
 write permission on the **directory**, and moving a directory to a new parent needs write
 permission on the directory itself.
 
-**Supported:** `ls cd pwd cat echo printf touch mkdir rmdir rm cp mv chmod find grep cut head tail wc
-sort uniq tr sed (s///) stat tree basename dirname bash/sh source`, plus pipes, `;` `&&` `||`,
+**Supported:** `ls cd pwd cat echo printf touch mkdir rmdir rm cp mv chmod umask find grep cut head tail wc
+sort (-k -t -n -r -u) uniq (-c -d -u) tr sed (s///) awk xargs stat tree basename dirname bash/sh source`, plus pipes, `;` `&&` `||`,
 redirects (`>` `>>` `<` `2>` `2>&1` `&>`), heredocs (`<< 'EOF'`), wildcards, `{a,b}` braces, quotes,
-`$VAR`, `$(cmd)`, and running scripts with `./script` or from `$PATH`.
+`$VAR`, `$(cmd)`, `$$`, `$!`, and running scripts with `./script` or from `$PATH`.
 
-**Git:** `init clone status add commit log diff restore reset rm pull push fetch remote branch show`.
+**Processes:** `ps` (`aux`, `-ef`, `-o pid,stat,...`, `--sort`, `-p`, `-C`, `-u`), `pgrep`/`pkill`
+(`-l -a -f -x -o -n -c -u`), `pidof`, `kill` (`-l`, `-0`, `-9`, `-TERM`, `-s SIG`, `%job`), `killall`,
+`jobs -l`, `bg`/`fg`, `wait`, `sleep`, `nohup`, `cmd &`, and `top -b -n 1`. Some questions start with
+processes already running. **Final files** lists the processes left at the end and every signal sent.
+
+> There is no `kill -p` in Bash. Bash's built-in `kill` reports `kill: p: invalid signal specification`
+> (only the util-linux `/bin/kill` has a `-p` "print PID" option). To find a PID, use `pgrep name`,
+> `pidof name` or `ps`. To check whether a PID is alive, use `kill -0 PID`, which sends nothing and
+> only sets the exit status.
+
+**Git:** `init clone status add rm restore reset commit (--amend) log (--oneline --graph --all, A..B)
+show (ref:path) diff branch (-d -D -m -a -v -u) switch/checkout (-b/-c, detached) merge (--no-ff,
+--abort) rebase (--continue --skip --abort) cherry-pick stash (push pop list) fetch pull (--rebase)
+push (-u, --force-with-lease, --delete) remote rev-parse`. Merges and rebases produce real
+`<<<<<<<`/`=======`/`>>>>>>>` conflict markers. `git rebase -i` isn't available (it needs an editor).
 
 **Not supported:** `for`/`while`/`if` blocks, text editors (`nano`, `vim`), `sudo`, and Python.
+`sleep` returns immediately, and background jobs stay running until you signal them.
 To write a file, use `echo`, `printf` or a heredoc:
 
 ```bash

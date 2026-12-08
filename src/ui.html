@@ -7,7 +7,7 @@
 <style>
 :root {
   --bg: #f6f5f1; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6a64; --line: #e3e1da;
-  --accent: #1f5f4a; --accent-ink: #ffffff; --medium: #9a5b00; --medium-bg: #fff3dc; --hard: #a3262a; --hard-bg: #fde7e6;
+  --accent: #1f5f4a; --accent-ink: #ffffff; --medium: #9a5b00; --medium-bg: #fff3dc; --hard: #a3262a; --hard-bg: #fde7e6; --expert: #5b3aa8; --expert-bg: #eee8fb;
   --pass: #1f7a3f; --fail: #b3261e; --code-bg: #f1efe8;
   --term-bg: #15171a; --term-ink: #e6e3da; --term-err: #ff8f86; --term-prompt: #8fd3a8; --term-dim: #8b8f96;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
@@ -15,7 +15,7 @@
 }
 @media (prefers-color-scheme: dark) {
   :root { --bg: #121315; --panel: #1a1c1f; --ink: #e9e7e1; --muted: #9a988f; --line: #2b2e32; --accent: #6cc4a1; --accent-ink: #0d1f18;
-    --medium: #f0b45a; --medium-bg: #3a2a10; --hard: #ff8a84; --hard-bg: #3d1918; --pass: #6fd08f; --fail: #ff8a84; --code-bg: #23262a; }
+    --medium: #f0b45a; --medium-bg: #3a2a10; --hard: #ff8a84; --hard-bg: #3d1918; --expert: #c3a8ff; --expert-bg: #2a1f45; --pass: #6fd08f; --fail: #ff8a84; --code-bg: #23262a; }
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans); }
@@ -43,6 +43,9 @@ aside { border-right: 1px solid var(--line); background: var(--panel); display: 
 .pill { font-size: 11px; padding: 0 7px; border-radius: 999px; line-height: 18px; white-space: nowrap; }
 .pill.medium { color: var(--medium); background: var(--medium-bg); }
 .pill.hard { color: var(--hard); background: var(--hard-bg); }
+.pill.expert { color: var(--expert); background: var(--expert-bg); }
+.note { color: var(--muted); font-size: 12.5px; border-left: 3px solid var(--line); padding-left: 10px; }
+.ftree .sect { margin-top: 12px; color: var(--muted); }
 /* main */
 main { display: grid; grid-template-columns: minmax(340px, 44%) 1fr; min-height: 0; }
 .problem { overflow: auto; padding: 20px 26px 40px; border-right: 1px solid var(--line); }
@@ -107,13 +110,14 @@ textarea#code { font: 13px/20px var(--mono); border: 0; outline: 0; resize: none
 <body>
 <div class="app">
   <aside>
-    <div class="brand"><h1>S&amp;AI Practice Lab</h1><p>Bash + Git practice set, Medium and Hard patterns</p></div>
+    <div class="brand"><h1>S&amp;AI Practice Lab</h1><p>Bash + Git practice set: Medium, Hard and Expert</p></div>
     <div class="progress"><i id="progbar"></i></div>
     <div class="progress-label" id="proglabel"></div>
     <div class="filters" id="filters">
       <button class="chip" data-f="all" aria-pressed="true">All</button>
       <button class="chip" data-f="medium" aria-pressed="false">Medium</button>
       <button class="chip" data-f="hard" aria-pressed="false">Hard</button>
+      <button class="chip" data-f="expert" aria-pressed="false">Expert</button>
       <button class="chip" data-f="todo" aria-pressed="false">Unsolved</button>
     </div>
     <ul class="qlist" id="qlist"></ul>
@@ -172,18 +176,19 @@ let cur = null, filter = 'all', ptab = 'problem', otab = 'output';
 let last = null; // last run result
 let term = null; // {fs, sh, lines:[], hist:[], hi}
 const $ = id => document.getElementById(id);
+const LABEL = { medium: 'Medium', hard: 'Hard', expert: 'Expert' };
 const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
 /* ---------- sidebar ---------- */
 function renderList() {
   const ul = $('qlist'); ul.innerHTML = '';
-  for (const diff of ['medium', 'hard']) {
+  for (const diff of ['medium', 'hard', 'expert']) {
     const items = QS.filter(q => q.difficulty === diff && (filter === 'all' || filter === diff || (filter === 'todo' && !solved[q.id])));
     if (!items.length) continue;
-    const g = document.createElement('li'); g.className = 'qgroup'; g.textContent = diff === 'medium' ? 'Medium' : 'Hard'; ul.appendChild(g);
+    const g = document.createElement('li'); g.className = 'qgroup'; g.textContent = LABEL[diff]; ul.appendChild(g);
     for (const q of items) {
       const li = document.createElement('li'); li.className = 'qitem';
-      li.innerHTML = `<button aria-current="${cur && cur.id === q.id}"><span class="tick">${solved[q.id] ? '✓' : ''}</span><span class="name">${esc(q.title)}</span><span class="pill ${q.difficulty}">${q.difficulty === 'medium' ? 'Medium' : 'Hard'}</span></button>`;
+      li.innerHTML = `<button aria-current="${cur && cur.id === q.id}"><span class="tick">${solved[q.id] ? '✓' : ''}</span><span class="name">${esc(q.title)}</span><span class="pill ${q.difficulty}">${LABEL[q.difficulty]}</span></button>`;
       li.firstChild.onclick = () => select(q.id);
       ul.appendChild(li);
     }
@@ -202,7 +207,7 @@ $('filters').onclick = e => {
 /* ---------- problem pane ---------- */
 function renderProblem() {
   $('qtitle').textContent = cur.title;
-  $('qmeta').innerHTML = `<span class="pill ${cur.difficulty}">${cur.difficulty === 'medium' ? 'Medium' : 'Hard'}</span>` + cur.topics.map(t => `<span class="topic">${esc(t)}</span>`).join('') + (solved[cur.id] ? '<span class="topic" style="color:var(--pass);border-color:var(--pass)">Solved</span>' : '');
+  $('qmeta').innerHTML = `<span class="pill ${cur.difficulty}">${LABEL[cur.difficulty]}</span>` + cur.topics.map(t => `<span class="topic">${esc(t)}</span>`).join('') + (solved[cur.id] ? '<span class="topic" style="color:var(--pass);border-color:var(--pass)">Solved</span>' : '');
   for (const t of document.querySelectorAll('[data-pt]')) t.setAttribute('aria-selected', t.dataset.pt === ptab);
   const body = $('pbody');
   if (ptab === 'problem') body.innerHTML = cur.statement + '<p style="color:var(--muted);font-size:12px;margin-top:22px">Your script starts in <code>' + HOME + (cur.cwd ? '/' + cur.cwd : '') + '</code> as user <code>student</code> (not root), with the structure above already created. Input/Output: NA. Grading checks the final state of the file system.</p>';
@@ -275,7 +280,7 @@ function renderFiles(fs, p) {
     });
   };
   walk(root, '', '~');
-  p.innerHTML = '<div class="ftree">' + '<div class="row perm">~ (' + HOME + ') · click a file to preview it</div>' + rows.map((r, i) => `<div class="row${r.file ? ' file' : ''}" data-i="${i}">${esc(r.text)}${esc(r.name)}  <span class="perm">${r.perm}${r.git ? ' (git repo)' : ''}</span></div>`).join('') + '</div>';
+  p.innerHTML = '<div class="ftree">' + '<div class="row perm">~ (' + HOME + ') · click a file to preview it</div>' + rows.map((r, i) => `<div class="row${r.file ? ' file' : ''}" data-i="${i}">${esc(r.text)}${esc(r.name)}  <span class="perm">${r.perm}${r.git ? ' (git repo' + (r.node.git && r.node.git.branch ? ', on ' + esc(r.node.git.branch) : r.node.git && r.node.git.head ? ', detached' : '') + ')' : ''}</span></div>`).join('') + procTable(fs) + '</div>';
   p.querySelector('.ftree').onclick = e => {
     const row = e.target.closest('.file'); if (!row) return;
     const nx = row.nextElementSibling;
@@ -283,6 +288,15 @@ function renderFiles(fs, p) {
     const r = rows[+row.dataset.i]; const d = document.createElement('div'); d.className = 'preview';
     d.textContent = r.node.content === '' ? '(empty file)' : r.node.content; row.after(d);
   };
+}
+
+function procTable(fs) {
+  if (!fs.procs || !fs.procs.length) return '';
+  const head = 'PID    PPID  USER     STAT  %CPU  COMMAND';
+  const rows = fs.procs.map(p => String(p.pid).padEnd(7) + String(p.ppid).padEnd(6) + p.user.padEnd(9) + p.stat.padEnd(6) + p.cpu.toFixed(1).padStart(4) + '  ' + p.args + (p.reloads ? '   (reloaded ×' + p.reloads + ')' : ''));
+  const sig = (fs.signals || []).map(s => 'SIG' + s.sig + ' → ' + s.pid + ' (' + s.comm + ') via ' + s.by);
+  return '<div class="row sect">Processes still running at the end</div><div class="row perm">' + esc(head) + '</div>' + rows.map(r => '<div class="row">' + esc(r) + '</div>').join('') +
+    (sig.length ? '<div class="row sect">Signals sent</div>' + sig.map(r => '<div class="row">' + esc(r) + '</div>').join('') : '');
 }
 
 /* ---------- interactive terminal ---------- */
