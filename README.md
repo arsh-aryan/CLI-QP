@@ -113,11 +113,32 @@ EOF
 
 `ls` sorts in plain C order, so a real terminal may list some files in a slightly different order.
 
+## Fair play: how progress is protected
+
+The lab runs entirely in your browser, so it guards against the easy ways of faking progress:
+
+- **Nothing is reachable from the console.** The simulator, the grader, the questions and your
+  progress all live inside one closure, and nothing is attached to `window`. Typing `SAI`,
+  `SAI_QUESTIONS` or `solved` in DevTools gives `undefined`. The questions are also frozen, so their
+  checks can't be rewritten.
+- **"Solved" is re-checked, never trusted.** When you get Accepted, the page saves the script that
+  passed. On every load it grades that script again, and only then shows the ✓. Editing
+  localStorage (for example setting `solved` to `true`) does nothing. Replace the saved script with
+  one that doesn't pass, and the ✓ disappears.
+- **Solutions aren't in plain text.** Reference solutions ship encoded inside `index.html`, so
+  *View Source* or Ctrl+F won't show them. Each one is decoded only when you reveal it after
+  3 submissions or after solving the question.
+
+**Limits.** A purely client-side page can't be made fully cheat-proof. Someone who sets DevTools
+breakpoints, or decodes the solutions from `build.js`, can still get around it. These measures
+stop casual console tricks. They don't replace server-side grading. If progress ever needs to
+count for marks, grading must happen on a server the student doesn't control.
+
 ## Project layout
 
 ```
 index.html        ← the built page (open this)
-build.js          ← rebuilds index.html from src/
+build.js          ← rebuilds index.html from src/ (bundles everything into one closure, encodes solutions)
 src/
   engine.js       ← the Bash + Git simulator
   questions.js    ← questions, starting files, checks, hints, solutions

@@ -157,6 +157,11 @@ textarea#code { font: 13px/20px var(--mono); border: 0; outline: 0; resize: none
   </main>
 </div>
 <script>
+/* Everything lives inside this closure: nothing is put on window, so the console
+   cannot reach the grader, the checks or your progress. */
+(function () {
+'use strict';
+const G = {};
 /* S&AI Practice Lab — simulated Bash 5 + Git engine (runs in browser and Node) */
 (function (G) {
 'use strict';
@@ -2853,10 +2858,8 @@ function runQuestion(q, script) {
 G.SAI = { FS, Shell, Node, HOME, can, modeStr, cmpC, runQuestion, inspector, makeLocalRepo, makeRemote, addRemoteCommit, makeCommit, parseMode, lex, parse,
   commitOn, branchFrom, syncWorktree, cloneInto, normRepo, resolveRef, isAncestor, merge3, SIGNAMES,
   reset() { hashSeed = 4242; clock = Date.UTC(2026, 11, 7, 4, 30, 0); } };
-})(typeof window !== 'undefined' ? window : globalThis);
+})(G);
 
-</script>
-<script>
 /* S&AI Practice Lab — original practice questions modelled on the Medium/Hard exam patterns */
 (function (G) {
 'use strict';
@@ -2898,9 +2901,7 @@ Q.push({
     ['Every file in kiosk/ is unchanged', H => ['menu.txt', 'prices.csv', '.db_url', '.cache_key', '.last_run'].every(f => H.same('kiosk/' + f)) && H.ls('kiosk').length === 5],
   ],
   hints: ['<code>ls -a</code> shows hidden files and the <code>.</code> and <code>..</code> entries.', '<code>cat a b &gt; c</code> writes a and b into c in that order.'],
-  solution: `ls -a kiosk > kiosk_listing.txt
-cat kiosk/.db_url kiosk/.cache_key > secrets_combined.txt
-echo "Kiosk Inspected" > inspection.txt`
+  solutionEnc: "HxJJAA1BCUYEGgRTVQ0DAAsXDjEfCBpZBQ8FAR8RG3kITBxJDw0KHRhOR0kOPhddB0kEGgReA0ZKBwQNGwQ2RgkYQhFLGgoQGUgcGjsHCgMRCAdICE8WVx9jChADQkhLLw0KHRhBIEMfEQdMHwwLUUsTSAAKFxULEBUAQgJPFlcf"
 });
 
 Q.push({
@@ -2929,9 +2930,7 @@ Q.push({
     ['No existing file was modified or chmod-ed', H => H.walk('badge_archive').every(p => H.same('badge_archive/' + p))],
   ],
   hints: ['<code>find DIR -type f -readable</code> lists only files you can read.', 'Hidden directories are searched by <code>find</code> and <code>grep -r</code>, but <code>ls</code> skips them unless you use <code>-a</code>.', '<code>grep -rh KEY dir 2&gt;/dev/null | cut -d= -f2</code> prints just the value.'],
-  solution: `find badge_archive -type f -readable
-grep -rh "MASTER_BADGE=" badge_archive 2>/dev/null | cut -d= -f2 > badge.txt
-cat badge.txt`
+  solutionEnc: "FQgHSUwDA0sVAD4FEwEEDFsHQUkTHAMESUtMTBBKEwEABg0HZgJfBxFEShcbQUtgLTI2aiA6IyUlJSlYD0IDBQMCFj4IXw8JC1kXRVNaTgYJEwIMFAgLRQ9BClgYQU9LT0VMAlNCUkVPAwUDAksHGR0nDwAWDxAEBQMETBgdWQ=="
 });
 
 Q.push({
@@ -2962,9 +2961,7 @@ Q.push({
     ['netlogs/ was not modified', H => H.walk('netlogs').every(p => H.same('netlogs/' + p))],
   ],
   hints: ['Anchor the pattern with <code>^</code> so only lines that <b>start</b> with the key match: <code>grep -r "^INCIDENT_CODE=" netlogs</code>.', '<code>-h</code> hides file names and <code>-l</code> prints only the file names.'],
-  solution: `grep -rh "^INCIDENT_CODE=" netlogs | cut -d= -f2 > incident.txt
-grep -rl "^INCIDENT_CODE=" netlogs > source.txt
-cat incident.txt source.txt`
+  solutionEnc: "FBMMXUxMEEdJTD0gKiYnMGgtOzsmPCUsEE5BDEodAgwOF0USVE4WG0RIF1xJAApTQhFJBw0KDQELGllNGxwReQYbSBxBT10FTkE3LSstPWkmITA6MC4taFFDQkEMGg8GAxZOSg0QABEXEARHWRQVaEwIGkMACgYHEEgNG0oRCxVJXgMUEEwMQBcREA=="
 });
 
 Q.push({
@@ -3008,16 +3005,7 @@ Q.push({
     }],
   ],
   hints: ['<code>echo $PATH</code> lists the folders searched for commands. Is <code>~/bin</code> one of them?', 'A script runs as a command only if it has the execute bit: <code>chmod +x</code>.', 'Use <code>mkdir -p</code> in the script so a second run does not fail.', 'Quote <code>User-agent: *</code> so the <code>*</code> is not expanded as a wildcard.'],
-  solution: `cat bin/new-site
-cat > bin/new-site << 'EOF'
-#!/bin/bash
-mkdir -p site/assets site/pages site/styles
-echo "<h1>Fest 2026</h1>" > site/index.html
-echo "User-agent: *" > site/robots.txt
-EOF
-chmod +x bin/new-site
-new-site
-ls -R site`
+  solutionEnc: "EAAdDQ4IDAAdDANIXg4RC28RAABPTFMDAENDDwdYXhodEUhHWVJFVSQ7KVV5QkgCDggMABEIBw0nCg4KDABBWR9SAAgdSEMAEVwWHQdFXg4RC0oCABMKAVMSAFkJThFbCgURFicCBgYKUkNIB0NNJwxeGEFQH0FfSEpFVltMRUxBBwYGFk4AQwgEGgEbHRkJJwIGBgpSQyEcFwFMCEoJDxYVU0NWRRNHFgcRF04GABAcFRoDGBkWJTYmMm9ODwgBAVJKDE8QGg9GQwkWT1waHRFvQwISQxYbFRFlHgBBRH9MEgtbFg=="
 });
 
 Q.push({
@@ -3050,17 +3038,7 @@ Q.push({
     ['img_02.raw and img_01_backup.raw no longer exist', H => !H.exists('shoot_day1/img_02.raw') && !H.exists('shoot_day1/img_01_backup.raw')],
   ],
   hints: ['<code>mv old new</code> renames a file, and <code>mv file dir/</code> moves it.', 'Use <code>ls -R shoot_day1</code> to check your work.'],
-  solution: `mkdir shoot_day1
-cd shoot_day1
-touch img_01.raw img_02.raw img_03.raw
-cp img_01.raw img_01_backup.raw
-mkdir rejected
-mv img_03.raw rejected/
-mv img_02.raw cover.raw
-mkdir edits
-cp cover.raw edits/cover_edit.raw
-rm img_01_backup.raw
-ls -R`
+  solutionEnc: "HgoNRB5BEUcfBxsrC0wKWWUMEFMSAUIDFT1LERFefhtCBgsHTx0eBjYdXU8QTgdIBhkIckNaQR0VBEEAQAs+UhxeGg4DZU4DSAYCEyxRWAMeABUPGQUIK18cLAoODB8GEUdfDRZoQhsMBgZPXxYCCgwAFgVjQBpBC0IXN19HQV8SH08dERkEClkJBU0lHR5PHQJKLFhdQQYSFklOAxcHXV4aDgNlQBgMBh1UFgUAWR9rAV9QCwACCl9dGg4YVBYFAFkfTgFABg0dKwpJGhxBHRUEaxtATAgPSC9YXisNTBADGh9aAQAeJwASQgIi"
 });
 
 /* =========================== MEDIUM — PERMISSIONS =========================== */
@@ -3094,12 +3072,7 @@ Q.push({
     ['templates/ is restored to 555', H => H.mode('templates') === 0o555],
   ],
   hints: ['<code>chmod u+w templates</code> first, then do the work, then <code>chmod 555 templates</code>.'],
-  solution: `chmod u+w templates
-rm templates/invoice_old.txt
-echo "Invoice Template v2" > templates/invoice_v2.txt
-chmod 640 templates/invoice_v2.txt
-chmod 555 templates
-ls -l templates`
+  solutionEnc: "EAkEQghBFwQbTxcOCBRBFREIA2YTGUUHFgwZQQ0VB1xDBg0dCg1OEToCHAhPAB0HeQQKRQNBQGYCGQwCBgENIAAAAAAAAABTBVNLDVJBFkoBHw8KEQFeWwwDBgMIFwAsBVNHWRQVaEwEAgwPRVIZREUZFQERGAQHFhJGRAIXDUYPCjwdV0pZDBFnEwQMGwFTRlRcDRgED18ADhcOFm5BB0VAHEwVEQgDHwAdSB8="
 });
 
 Q.push({
@@ -3145,13 +3118,7 @@ Q.push({
     ['train/ and notebooks/ directories are still 755', H => H.mode('ailab/train') === 0o755 && H.mode('ailab/notebooks') === 0o755],
   ],
   hints: ['Each digit is r=4 + w=2 + x=1 for owner, group and others. For example rwx r-x --- = 750.', 'Be careful with <code>chmod -R 770 ailab/data</code>: it would also make the CSV files executable.'],
-  solution: `chmod 750 ailab/train/*.sh
-chmod 770 ailab/data
-chmod 660 ailab/data/*.csv
-chmod 664 ailab/notebooks/*.ipynb
-chmod 444 ailab/README.md
-chmod 751 ailab
-ls -lR ailab`
+  solutionEnc: "EAkEQghBVRpcQQNEAQAWXR0KEggHAkZPEUdmAgpAAgVURV5IUwAAQQ0DTUsNFQMnDgkZHQ1YRVdZDQ0IDk4OTgZMGQBbWEcbABdjTgQMDUtMV1QZTQAdHggaXA8GWQkDDUAHEk0HQwgECwcaeQIBQAMFQhtYVUJMBA0VEEYqNiAtYClPD0tmAgpAAgVURVxJUwAAQQ0DaEMfQU9BP0EVGwUZEQ=="
 });
 
 Q.push({
@@ -3189,14 +3156,7 @@ Q.push({
     ['keys/ directory is 700', H => H.mode('handover/keys') === 0o700],
   ],
   hints: ['Owner r-x = 5, group r-- = 4, others --- = 0, so 540.', 'Use <code>&gt;&gt;</code> to append. A single <code>&gt;</code> replaces the whole file.'],
-  solution: `cd handover
-chmod 600 keys/api_key.txt
-chmod 540 keys/vpn_config.txt
-mv timesheets closed/
-echo "Rotated by mentor" >> keys/api_key.txt
-echo "Timesheets Closed" > closed/timesheets/summary.txt
-chmod 600 closed/timesheets/summary.txt
-chmod 700 keys`
+  solutionEnc: "EAVJRQ0PBkAfCwZvEQZABwVOUl9GRRkWGBoCDRELcAILDUsGFlliAgYJABJFR0dRSUYJGBEAHx4aOhEBQw4ICUobDhF4HhdJWQUMB1wBCxERAU5OBA4dAQtZbxcQCQYNTjMNWwgaEQFSDFRIDAsKGxkXUFNfVw0HBBtcRg8EDC0FSBFPGhwbfAARGw5JDzgID0oaBhEABh0NKw0BFwoSR1JNQQpBAxIHS0YaHQgXHUUNBBoXQAUQHx4AG1RCFRpbYw0cCB0KDV5RXkQMGgoBFgVGWQUMB1wBCxERAUFeHQwDBR0PSwYLFWNOBAwNS0lZRFVSBUgREg=="
 });
 
 /* ================================ MEDIUM — GIT ================================ */
@@ -3224,14 +3184,7 @@ Q.push({
     ['git log --oneline was run', H => H.usedCmd(/git\s+log\s+--oneline/)],
   ],
   hints: ['<code>git add .</code> would also stage <code>scratch.txt</code>. Name the file instead: <code>git add index.html</code>.', 'Run <code>git status</code> before each commit to see what is staged.'],
-  solution: `cd notes-app
-echo "<p>All your notes in one place</p>" >> index.html
-git add index.html
-git commit -m "Update homepage"
-echo "function saveNote(n) { localStorage.setItem('note', n); }" >> app.js
-git add app.js
-git commit -m "Add note saving logic"
-git log --oneline`
+  solutionEnc: "EAVJQwMVB1xKCARdfhIMRQxPT1EZSjIfDUlUAxQQDwkGAEgHVwZDQwADCEkEHxICDBFDEVwNR1dKDR0ZC0gbQQUZBBh5FAgdDQ0FBg8OBxBIDFkHWQ4DZwoAAFMQDgRABRVCAgpJVngEEw5ZBk8FAgQRAxIGDA9mBAFHCElWSwEZDFkKAANNGhUFFi8GWQlJDAZHElRBGxQOQTAbAh8IExZdEgxZJRUHQk9OGkIAEkgBQwFEVkkJUVNfVw0NERIBDRp+Sh0DT0wHC00MGQRdGRJjSgUVQkwIBBlEAFdCQENNLAkNVB0cFQwNHwAURgkOVEEbEAZOQWUKBB1UHxwGSQBBDgxKCwAaSA=="
 });
 
 Q.push({
@@ -3260,19 +3213,7 @@ Q.push({
     ['git log and git remote -v were run', H => H.usedCmd(/git\s+log/) && H.usedCmd(/git\s+remote\s+-v/)],
   ],
   hints: ['Do not use <code>git add .</code> here. Name the two files.', 'If <code>git push</code> is rejected, someone pushed after you cloned. Pull first.'],
-  solution: `git clone https://github.com/canteen-ops/inventory-api.git
-cd inventory-api
-git pull
-echo "export const items = [];" > src/items.js
-echo "export const orders = [];" > src/orders.js
-echo "// rebuilt" >> dist/bundle.js
-echo "DB_PASS=localdev" > .env.local
-git add src/items.js src/orders.js
-git status
-git commit -m "Add inventory core modules"
-git push
-git log
-git remote -v`
+  solutionEnc: "FAgdDQ8NDUECSRxZHR4FX0FbCBsNRQEHTw4cDEZODQ8WSgIHWUIZHVkMAAIKHA1CBhxMDAMIR0oFFWhMA0kdQx8LGBEBBhZfGF0dbwYEB0EZWAANaEoEARsNSwsOFQEGG1IaQhoWFU0aFQxAH0FfDzw0Tw9JUFYWHBdAGw1IGRZPBwBrDE4EDkINAhEEQhsaVgYBGhwGWUIGAQQfAEFUDTc8WQ1HV1ReGw1ZChwQCgAKAx4WawgQCQYNTk5NDxUMFlgAAgJHTkpRUh1EBxFODwYPDUEJTwhcbQwXRQZOVCEsKz8zKn5JCQ4OEg0NSBpDQhFHRxFDH0AaCg0VA3geRABFAAkXQRpfD04LWwIEBwMDHVYWHBdAHQtJERcSQxkSY0oFFUJcEwgAWBpkEQwaVAwdFEAdEUFAHkFLbAgFQkYJHxFDHQEEHE4XAAAcDRkKBRgfBBoPZgYLW0cZAV4BZBEMGlQDHR4nEwwVTQEEBEIYBEICEQ=="
 });
 
 Q.push({
@@ -3304,14 +3245,7 @@ Q.push({
     ['Pushed forecast.js contains the fix', H => /Fixed temperature unit bug/.test(H.tree(H.remote('https://github.com/nst-batch/weather-app.git')).get('forecast.js') || '')],
   ],
   hints: ['If you skip <code>git pull</code>, <code>git push</code> is rejected with "fetch first".'],
-  solution: `cd weather-app
-git remote -v
-git pull
-echo "// Fixed temperature unit bug" >> forecast.js
-git add forecast.js
-git commit -m "fix: correct temperature units"
-git push
-git log --oneline`
+  solutionEnc: "EAVJWgkAFkcCG1lMBxVrEwERUl8WFAEXFkFEW2YGC1tHGQFBG28EFwAKUg9cVk4lGhkMSUwVB0IXDAZMAxATEUgQHEQHWQwWFENJE1JBBEAVDBdMBBFPHhtvFUQHWQ8HF0EPQh4EAU4UHVpHBG8GHRxFEUIeFAcXU0wEDU4HC1ddSRdCBRcEFxxFBkgeCQsREhUcXwlBF0EOHQcPfQIIAEgVB14bcwkKB0EFQgtBTwIIBxFBHgsE"
 });
 
 /* ==================================== HARD ==================================== */
@@ -3361,21 +3295,7 @@ Q.push({
     ['curator_notes.txt untouched (content + 000)', H => H.same('museum/curator_notes.txt')],
   ],
   hints: ['<code>cp</code> gives a new file the source\'s mode (here <code>444</code>), so <code>chmod 644</code> it afterwards.', 'Without write permission on <code>catalogue/</code>, <code>mv catalogue vault/</code> fails with "Permission denied".'],
-  solution: `cd museum
-cp catalogue/artifacts.csv artifacts_public.csv
-chmod 644 artifacts_public.csv
-chmod u+w catalogue
-mv catalogue vault/
-chmod 555 vault/catalogue
-chmod u+w ledger/visits.log
-echo "Gallery 3 inspected" >> ledger/visits.log
-chmod 444 ledger/visits.log
-echo "Transfer Verified" > vault/transfer_note.txt
-chmod 600 vault/transfer_note.txt
-chmod u+w ledger/visits.log
-echo "Night audit done" >> ledger/visits.log
-chmod 444 ledger/visits.log
-ls -lR`
+  solutionEnc: "EAVJQBkSB1oAfxAVVQ5MABMNARQTAF0SEx1ECgABWx5bEBYDTUwGBggIEgURASwRHE8ACAEBDgYFbxYFQBsWQVhHUkUTARUASw0CFlwyBQYHGQROWhESGHkFDR8cBUlYRxZCTAwBEgkaClgReAwYUwUEBhINBkoZBEJZDAAfEVpnThwfDgpTU1BHUxcIWAAVTUwMARIJGgpYEXgCBh4JAVIGSh4NAAQGSAgHXBMcHkQAAU8CHAFvFxAJBg1OJgNDARABHFVeDR0cEh4WBREXF0NJE1JBDkoJEhYXWhtEBxsVHV0KChV5AgFAAwVCG1lBUwkQCUoRAE4YGhUMBgBPBUILawdMBRpTRyEfTBoBBwsBRjMXAQgPRAkFQA9TVQUEAAFZWwYTDx0VAxcBPgdCGARMWxUBeQYdAEIQUldeQ0YTEwYNHQIYEwNBHhMWFyoDQgAXTxoLEm8RGwwGSUwUSVhNGRYBEghfWwQIHRoSFlwfDg4nCQIKQE1XPQwSBVlUExQKGhJFFhwPDA9MX1wPARAXAhAfAgIbEgcHFUseHAZjTgQMDUtNQUdRVQFIEBUEHFwQDAEaFRoDAA4FJQEGU0gZPw=="
 });
 
 Q.push({
@@ -3450,28 +3370,7 @@ Q.push({
     ['root.key untouched (content + 000)', H => H.same('hospital/root.key')],
   ],
   hints: ['Turn each description into octal first: "read and execute for everyone, nobody writes" = 555.', 'Build the census <b>before</b> you delete <code>neuro.txt</code>.', 'Sealed at 400 means even you cannot append. Add <code>u+w</code>, append, then <code>chmod 400</code> again.', 'When <code>.dec_closed</code> is <code>000</code> you cannot read it back, so write it before you chmod.'],
-  solution: `cd hospital
-chmod 700 archive
-mkdir -p archive/2026/dec
-chmod 750 archive/2026/dec
-cat wards/neuro.txt wards/icu.txt wards/ortho.txt > archive/2026/dec/census.txt
-chmod 400 archive/2026/dec/census.txt
-cp wards/icu.txt billing/icu_billing.txt
-chmod 640 billing/icu_billing.txt
-chmod u+w wards
-mv wards/ortho.txt wards/ortho_closed.txt
-rm wards/neuro.txt
-chmod 555 wards
-chmod u+w cache
-rm cache/*.swp
-chmod 555 cache
-chmod u+w archive/2026/dec/census.txt
-echo "Addendum: ICU bed 4 reassigned" >> archive/2026/dec/census.txt
-chmod 400 archive/2026/dec/census.txt
-echo "December Census Closed" > billing/.dec_closed
-chmod 000 billing/.dec_closed
-chmod 000 archive
-chmod 750 billing`
+  solutionEnc: "EAVJRQMSEkYcDh96ChwMA0lDUl5DVRIBAgFEGgRoQgMLGgJJWRFMTBEGBhoDFlxTWR9aTgZKC2UQGAQbBUwaVlVOEgcQGwgfSENTUh1eQBcVCn4CDVlDEg8BEQBcDwxYHg5MWxAbUwcIBgUfAgoGG10BCwdBHkweBREABx0HGAZaFRRZQ1tOEgcQGwgfSENTUh1eQBcVClsCCUMQEB1dAQsHawpFAQ4GD1xfQ1AIBgIERBUAQUFFQUVODUgPTgFKBhwGA0cAGRgnABVOBBQBFxJGRA8UTFsQG1MSABgNBUMESgcQACwRCAVBBQ8FARwXB3oKHAwDSUNTWkNVERoNBUQCBk1GCxosEgAYDQVDBEsaCwF5EAkEQghBFwQfTwQRGxASZkAVRRkSBxcATgZfGAkNARwXB1AeFRMIXkwKHAcdHCwCBUIfBAYBHBcHehsZQRtMEQEdXBsWBhMGAxgZFiULBx4fDVRUWRhDEg8BEQB5AgFAAwVCWkMYUxMIFwkJJxEIThAUEBsERgdCEhVfYgwbHQYQQVkYVkUNEhYbFmsKRQEOBg8dRARQCAYCBEQVAEFBRUFFTg1ID04BSgYcBgNHABkYJwYGBhxVUTIFDUgCBRdCUk86MzxUAwlJQ1FOARASABIASgIEBg1IUU1QCAYCBEQVAEFBRUFFTg1ID04BSgYcBgNHABkYJwANAxwRU0dRWQ0NEwFHARkWX1tEU1oCBwANXBYWHRIcXkIVGltiChAYBlRDKEgAAAMREAFTIgxDHxQRDysDHAMMEENME0MHBx8ZGh0GRgMIBAFwCwMcAwwQaw9FDgoKU0VDQ0ELRAANC0EPQF0UDBc+D0EMFgsXfxAbDAZJTFFSH0gOARMBHRcJJwANAxwRU0RUWQ0OCA5DAQEU"
 });
 
 Q.push({
@@ -3561,29 +3460,7 @@ Q.push({
     ['fest.lock untouched', H => H.same('fest/fest.lock')],
   ],
   hints: ['Quote any path with a space: <code>"fest/crew/Ananya Rao"</code>.', 'A name that starts with <code>-</code> looks like an option. Use <code>mv -- -notes.txt script.txt</code> or <code>./-notes.txt</code>.', '<code>*.old</code> does not match <code>notes.old.md</code> or hidden <code>.cache.old</code>. Delete the hidden one separately.', 'Back up the song before you append to it, and build the programme after both appends.'],
-  solution: `cp fest/crew/Meher/song.txt "fest/mailbox/song original.txt"
-echo "Performed live" >> fest/crew/Meher/song.txt
-cd "fest/crew/Ananya Rao"
-mv -- -notes.txt script.txt
-echo "Reviewed by Ananya Rao" >> script.txt
-cd ../../..
-mkdir -p "fest/stage/night 1/speeches"
-cp "fest/crew/Ananya Rao/speech.txt" "fest/stage/night 1/speeches/Ananya Rao.txt"
-cp fest/crew/Kabir/speech.txt "fest/stage/night 1/speeches/Kabir.txt"
-cp fest/crew/Meher/speech.txt "fest/stage/night 1/speeches/Meher.txt"
-cp "fest/crew/Ishaan Dev/speech.txt" "fest/stage/night 1/speeches/Ishaan Dev.txt"
-cp fest/crew/Tara/speech.txt "fest/stage/night 1/speeches/Tara.txt"
-cat fest/crew/Tara/speech.txt fest/crew/Meher/speech.txt fest/crew/Kabir/speech.txt "fest/crew/Ishaan Dev/speech.txt" "fest/crew/Ananya Rao/speech.txt" fest/crew/Meher/song.txt "fest/crew/Ananya Rao/script.txt" > fest/stage/programme.txt
-mv "fest/crew/Ishaan Dev/.playlist" fest/stage/.ishaan_playlist
-mv fest/crew/Kabir/poster.png "fest/mailbox/kabir poster.png"
-rm fest/temp/*.old
-rm fest/temp/.cache.old
-mv fest/temp/notes.old.md fest/mailbox/
-rmdir fest/temp
-printf "FEST 2026\\nCREW 5\\nSTATUS PACKED\\n" > fest/mailbox/readme.txt
-rmdir fest/crew/Tara/old/scraps
-rmdir fest/crew/Tara/old
-touch fest/stage/.packed`
+  solutionEnc: "EBFJSwkSFgAFExcSWCgJBEgQQAscDw4DGBkWD0QHFxYDSgENRA4NFwtOGkICBkJAFAgVDBkEAEJZGhtaeQQKRQNBQH8DExQKBQgJCA0OBg4WQ0kTUkEEShUVXQYFABtDYAcHHQFOGkICBkxbHhV4BhNFTgpIERtXEBMMWkMgDE4IGBNFJQQDTicPGVheTEkAAg4WShVPBh0DRR8PXwsfDF0VEVlmBAFHCUFQNxITBQlaBwtYERhJbAIADFYHQSAEGEdMUhNCHBsBCBlZQhUaW2wCFkVZS0NCA01BVnkMAkkFE0ICFkFQAxIWGENeFg4fFk4HRAsJFg9XTgEVEgAPBEgRTXIQEUkPCgQRW0kCAAAASi0CTAwWGVMzCEJDEhJKAwIaSwMdGE4NQAkdABVGXhgABUpJDxsCHxFMXQIRHx0WAgFIH04jQQcPCwRXNw0DAxYXDFFrCl1MBwdcEk4RFxISQydMAAYKXBIZSAkCCgESGQZFVQMJH1lNHAwSBgwCAggFRxJBQ0oEFQkJTgoKC1wqCE8FE0xbHhVQbxQVTApIERtXEBMMWkMsB0cDE10WBwAJD0VMGwAHQUtLCRIWABUVEwISSgIFSgobWEJOGl0JBAFHAxJdKBINCR4DFhcMUWsKXUxDBEoVFV0GBQAbQ2QRBxkSD0lpCRdNXBYEFwYfSxgUWUBPWhUEGllDEhZOAQRdCx4CBBgNU0ALAwQMTgQEEQAvEhoEFgtMKEgUQQwLFUsnDxFCSQMSBkoUFwkbAjYOChJOGl0JBAFHSBUKEVdHCgleFkALBwAOSEMPC0gOFVJUWBYcCUgBBx0ATj1MHgBMWx4VUG8UBBhMSwccDFwCG0gbTjZOFABdFgcACQ9FTBsAB0EPSB8VTUwUBAVKOgAECV9NHAgWBApFQhUaW0YHFxYDSg8eSBVAMxIDAF9DEhJKAwIaSwMdGEwPBAoLB04KXwkWTWYVCRMEGUUoCVtNHAgWBApFQhUaW0RBUAMSFhhDThAKD1wgB0wCGAMPNAAdSgQVCQlOCkEMCxVLDQoEEVtJAgAAAEohCUUHHVcADgdKQhUaW0ZDFAAEEUMPXwcYVzIPCEMVAEJ9Bw5dFhQXBRxZTBsAB0NJE0wHB1wSTgERFgIJQ10QAB8BAARACU8WVxJrHxNXRwoJXhZAGwEEHgIlEgpOBw9SIRITQ0JdDg4BHwgaWU5BBEoVFV0WAwQLCQJMBgsbAAhDMxEOTh8NGxYDbwEaDQQKCwdOCl8JFk1kBwMbF1gVAx9ZBx1WAw8ODU4HB1wSTh8EHgkOA1VNBBkRCBsNHA4RWwMTXBUZAk5mXw9PHhYSHQIYBA9fSUtcChsBZh5AQgkdABVGWQkMEgBIAhMGHwBCA0EGZRUFQQ9IHxVNWwMMAkoZChgJXkwAFBdPBElMBwdcEk4fBB4JDgNVTWUKHgUAX0wHB1wSTgYAGhVmHF8LAQwVQUtrKTI2D1RRQFMrCy8+aDVPTS8POnktNTd8RjEzJjwgKDBDQE9GUwcMXhhOD04PDRAKD0oeCUwGAh1dFRFZZhMPSw8TUgMSFhhDThAKD1w1CF8NTg1DAk4BBgUEHB8nEAIcGhNJSwkSFgAFExcSWDENHkxNABQXax1CGQIKDwAEARFYFhgNSgdAVgMACkYJBQ=="
 });
 
 /* =================================== EXPERT =================================== */
@@ -3643,14 +3520,7 @@ Q.push({
     'Order matters: TERM the supervisor first (<code>pkill -f watchdog.sh</code>), then <code>pkill -9 cryptominer</code>.',
     '<code>kill -0 PID</code> sends no signal. Its exit status tells you whether the process exists and you may signal it.',
   ],
-  solution: `ps aux --sort=-%cpu | head -5
-ps -eo pid= --sort=-%cpu | head -1 | tr -d ' ' > top_pid.txt
-pgrep nginx > nginx_pids.txt
-kill -HUP $(pgrep -o nginx)
-pkill -f watchdog.sh
-pkill -9 cryptominer
-kill -0 2502 && echo alive > backup_status.txt || echo dead > backup_status.txt
-ps -ef`
+  solutionEnc: "AxJJTBkZQgJfBgETA1xUCBAVB1YZUhsECElMTFclAgZOTBIOWV0aAU9WSF8ADhtZUUxHTAIATh1XCRxMF0VfR0UOUxUbDUEFQghSUk5fVxUWXSwVGxJLBgsVY10LEwdfUhsJCBkZWRNTCxUfCwosEQBJH08WVwZ/BQgbDVkAOzAiVkFaAwYbSBxBT0BSGwkIGRlQJwMOGxoJUl4HSVoNFQFHFhoJTwQJc10YDB4aRV9KQQpfFREWQB8cAAQFaxJEHwlSW1VSQVRZH0xHRA8XFgYOVwAVRAUAUkhFEBICAlgcPhFbEwEbElkVAVlTGQ5WABEbDklJCQAGD0xVDAAUCgxdLBYGFxEHAE8dVRhrElxSWAsH"
 });
 
 Q.push({
@@ -3684,17 +3554,7 @@ Q.push({
     '<code>kill -STOP</code> (signal 19) pauses a process and <code>kill -CONT</code> resumes it. A stopped process shows state <code>T</code>.',
     '<code>ps -o stat= -p PID</code> prints only the STAT column with no header.',
   ],
-  solution: `sleep 600 &
-echo $! > nightly/backup.pid
-sleep 900 &
-echo $! > nightly/report.pid
-sleep 1200 &
-echo $! > nightly/cleanup.pid
-jobs -l > nightly/jobs.txt
-kill %2
-kill -STOP $(cat nightly/cleanup.pid)
-ps -o stat= -p $(cat nightly/cleanup.pid) > nightly/cleanup_state.txt
-jobs`
+  solutionEnc: "AA0MSBxBVB9eSUFiEU4bB0lCVQ1UTwwaFAkdQRVOAE4NAhIYWl0aDGMVGEgPH0JKQ1FJC2YEAUcBSUNJVBNTBgABHFkGFk0BFhEGXxhPEkYKYxQEEUgDSFhURB1KSWgWEAkGDUhAQhFOBw4PHFkfEUYFGEgLARcDXREASWYLDU0dSUoEVBNTBgABHFkGFk0ZHAMaAxgZFiUFAAsEVAhBYgIPGEFKQjEnPDFJCUQCA1tOBw4PHFkfEUYFGEgLARcDXREASUVrElxORAhIB1kSHFRGWV1KS0oQEhVJQwUGClsCEEgLGEgSBhwWWl0DC0tTTUEHRAsJFkMXRgQEEUwdHRk5B1kLGwddBxkdJwYOAFw="
 });
 
 const PORTAL = 'https://github.com/nst-devs/campus-portal.git';
@@ -3745,30 +3605,7 @@ Then continue the rebase.</li>
     '<code>--force-with-lease</code> refuses to overwrite the remote if someone pushed there since your last fetch. That makes it the safe way to force-push.',
     'After the rebase, <code>git merge feature/login</code> on main is a fast-forward. Delete the remote branch with <code>git push origin --delete feature/login</code>.',
   ],
-  solution: `cd campus-portal
-git status
-git switch main
-git pull
-git switch feature/login
-git rebase main
-git status
-cat > config.js << 'EOF'
-module.exports = {
-  port: 3000,
-  theme: "dark",
-  maxUsers: 500,
-  sessionTimeout: 30,
-};
-EOF
-git add config.js
-git rebase --continue
-git push --force-with-lease
-git switch main
-git merge feature/login
-git push
-git branch -d feature/login
-git push origin --delete feature/login
-git log --oneline --graph --all > ~/graph.txt`
+  solutionEnc: "EAVJTg0MEloBSBIOARFMAGUAABpTEh1MGBQRJRUMFkEAEkQYDA9JAxIIBycLCBYPAhAODXkCRBhPFB4HBwIBDQoEA1sHFwdOHwpKBQFtDgcHQRtIDgARSlIIAwgdb0oFG0caGhIVHF5mAgNbUltCAhwLSwUISQMdU11VDUskLWlVbw8OFxBBCUECER4cEx1eTFxCVHhFQhEcF1lWT1RZXkNNYw1MFQpKHwBYQVEBTB4ERUVkU0EETBQ0EUoAFlhBRlUdQGVHSR0WEhpEAw82Rh8ADRQHXw1fX0tjE0hrLGIqawVGBkUDBRdFTgMBAQAJXQsaJwsIFg8AAAAAAAANQUIEBgAHCAdYCWsFRgZFEhQADQ1BQgEGHBAERFoFFQoCHgADEhZvSgUbRxoZGhUKRUwMA0YcbwUIB0VACR0ADE4VBAhZGRMHAB4KBQgdb0oFG0cZGwAJY0oFFUJNAAQMAhtFAAhPAQwPBxQbSEMNDUgbC2gGGhENHBoUAU4cEwBKBQ9CAl8BBw0WEUhMCQIIGgYTDAIADgVGHG8FCAdFQQMIR0RDHA8MQQUPBw9fSAUTEhVFTEJKCAIfQVcNEk4FXRMVCk8HHVk="
 });
 
 const MENU0 = 'Masala Dosa 60\nSamosa (2 pcs) 15\nFilter Coffee 25\n';
@@ -3816,19 +3653,7 @@ Commit the merge with the message <code>Merge hotfix/price</code>.</li>
     'After fixing the file: <code>git add menu.txt</code> and <code>git commit -m "Merge hotfix/price"</code>.',
     '<code>git branch -d experiment/combo</code> fails with "not fully merged". <code>-D</code> forces it.',
   ],
-  solution: `cd canteen-app
-git branch -v
-git merge menu-update
-git merge hotfix/price
-cat menu.txt
-printf 'Masala Dosa 60\\nSamosa (2 pcs) 18\\nFilter Coffee 25\\nPaneer Roll 70\\n' > menu.txt
-git add menu.txt
-git commit -m "Merge hotfix/price"
-git branch -d menu-update hotfix/price
-git branch -d experiment/combo
-git branch -D experiment/combo
-git branch > ~/branches.txt
-git log --oneline --graph --all`
+  solutionEnc: "EAVJTg0PFkoGD0MVFRVkSgQRUgUXEg8KRUxMFCUECBpUCAAcSghFHwILBkwcXQgAFkppBgcARQgLXwoAUg8KBwcAVUMREEYABGQXBBFOQAgLB0kRCxVjXR4IDFsFQUk5BBYPQQxFNggWEkFfHTAPMU4ODh0VRU1cDR0GAU5FQlk1QyoIDlsGE043CgMISAhFQFI5HTEIQwkEEA8xDgIYRVJecQNCUllFHgQHWEIVGltpBgcARQQKSU0IFwkQXRURWWYGC1tDAgEZCAwaDUAIUkUoFhMOSEwJDVsFCBZbFRcHTghHeAAMB0ELXw0PAUdDTApUCAAAWEAQAgMEBwRJRQMVBEYbTh4GDAYLJwoMBkcHAQAHTgRBT0tDBBYEABcHQAgLBkgGHAwLQmYGC1tDAxwVCwYGDUAhUgIdAwQbRAEEDFtMAgEZBwpkSgQRUgUXEg8KRUxfQlFMAxwVCwYGSB5LBh8ReQYAWUwNDUhDTEMbCwACRAMAUkpIFBMIXQRBTwICDQI="
 });
 
 const WW = ['webroot/assets', 'webroot/assets/logo.png', 'webroot/index.html', 'webroot/scripts/backup.sh', 'webroot/uploads', 'webroot/uploads/empty1.tmp'];
@@ -3880,15 +3705,7 @@ Q.push({
     'Combine tests with <code>!</code>: <code>find webroot -type f -empty ! -name .keep -delete</code>.',
     'umask removes bits: files start at 666 and dirs at 777. <code>umask 027</code> gives 640 and 750.',
   ],
-  solution: `find webroot -perm -o=w | sort > ww_files.txt
-find webroot -type f -perm -o=w -exec chmod o-w {} \\;
-find webroot -type d -exec chmod 750 {} \\;
-find webroot -type f -empty ! -name .keep -delete
-find webroot -type f -name '*.sh' -exec chmod u+x {} \\;
-umask 027
-mkdir webroot/reports
-echo "sweep complete" > webroot/reports/audit.txt
-ls -lR webroot`
+  solutionEnc: "FQgHSUwWB00BCgwBUkQEHF8eV0gKTQRBFQ0fDhBbU1tDAgU2EhBBFgRLEQgHaw9EAgVCWBYHERodHVRUWQoHAEUWU0wZSB4MQgIcWBRVXwwMHE5TFA0IHxdBBgAbQRlSUzlYfxQAGh0NBBIHFx8cFUkAGBgSSlMBQ1gXEREaDRAfCAoUU1ZcHUwaHw8vXmkTGwcQWVoWFRcKHwdBRFkVEQcPFUVOEB8ZAAANUldICxEeBEkDBwQHX1NIBxAeDAAcJxUeCwFQBAQLXwMOFg9eERoFF0kSWQAdFggAUFRLR14ERkICFh0GFlIKHBRCF1cQTghTGhQNMFpoWh4EEB5SWUZOJx4cAQwCUxYMTx4ODVtcFwYFHRsACicWFA0KUFESHkgJEUJMHAgTGRcdEVsNTVcSABIBDgZZQxMHXxwXFwZdCAEdRAdZER0EeQ0aDUENMA8EAAEHHQYA"
 });
 
 const LOGROWS = [
@@ -3935,31 +3752,44 @@ Q.push({
     'Sum with awk: <code>awk \'$9 == 200 {s += $10} END {print s}\'</code>',
     'Count per key with an array: <code>awk \'{c[$9]++} END {for (s in c) print s, c[s]}\' | sort -n</code>',
   ],
-  solution: `mkdir report
-wc -l < logs/access.log > report/total_requests.txt
-awk '$9 == 404 {print $7}' logs/access.log | sort -u > report/errors_404.txt
-awk '{print $1}' logs/access.log | sort | uniq -c | sort -rn | head -3 > report/top_ips.txt
-awk '$3 != "-" {print $3}' logs/access.log | sort -u > report/users.txt
-awk '$9 == 200 {s += $10} END {print s}' logs/access.log > report/bytes_200.txt
-awk '{c[$9]++} END {for (s in c) print s, c[s]}' logs/access.log | sort -n > report/status_counts.txt
-head -n 50 report/*`
+  solutionEnc: "HgoNRB5BEEocABVZbBgRRUMfSV9THw4OXkMAAUwJHBQDCgAVRVBTGwYDHBMdAhgOFk4AMBVIFxoXFhoARxcLB2sIWgdBRQtVT1oQRltCUU4IGREaHRVJCVscRQ8AAABeSQ4RBgsAGk0fHAZJUUwSDV0YT0pYRlFSFwsDBhEHXAQbXwMTEXBYX1MDEhcGbw8EAkNUCBEbRAIVQgtdEkANCgAVFkESCgAWABJHQQMGQlNMHAhfEk8ORRsdABJTXgJJUUwSDV0YT0pfCE8ORQYWCAdTXlJJE0wTB18DHRMCEgACOgcDGk0HCxVjTBsKQghIXEcMW09QSExTEhMBGg8dDUhSHwhMAwhKFUATBg0WGhBdHw4ODRBBEUAeG0cAE09MRRwWGQwBB04cXgkTEQEYFxMnBxgZRUlXUENOTkFbHVxBGVxMRFoNQl5CGE42JydTCBEbRAIVQlwRSEdBCQgBSg8QCgYAAE8FQgtBXA8eChdCFBtdBxcHDBAsQVFZAxgZFiUNGAwNQRQRPkpKNEhYDkEsYyhBGUkDHUcFFU8bC04QQEMDAQgHWUwSTg8PNBRwG0hSCQEUGkwSEAIMXh9PDkALTxsNFQAAEU5eB0NNUxMMXQMTFgAfGwZZExwtBgEGBxcAXRURWWYJB04IT0pDRlpCRRwWGQwBB05D"
 });
 
 G.SAI_QUESTIONS = Q;
-})(typeof window !== 'undefined' ? window : globalThis);
+})(G);
 
-</script>
-<script>
 (function () {
 'use strict';
+const SAI = G.SAI;
 const { FS, Shell, HOME, modeStr, cmpC, runQuestion } = SAI;
-const QS = SAI_QUESTIONS;
+const QS = G.SAI_QUESTIONS;
+// deep-freeze questions so nothing can rewrite their checks at runtime
+(function freeze(o) { if (o && typeof o === 'object' && !Object.isFrozen(o)) { Object.freeze(o); for (const k of Object.keys(o)) freeze(o[k]); } })(QS);
+// solutions ship obfuscated (not readable with View Source / search) and are decoded only when revealed
+const solutionOf = q => {
+  if (!q.solutionEnc) return q.solution;
+  const b = atob(q.solutionEnc); const k = 'sai-lab/' + q.id; const out = new Uint8Array(b.length);
+  for (let i = 0; i < b.length; i++) out[i] = b.charCodeAt(i) ^ k.charCodeAt(i % k.length);
+  return new TextDecoder().decode(out);
+};
 const memStore = {}; // used when the browser blocks localStorage
 const store = {
   get(k, d) { try { const v = localStorage.getItem('sai-lab:' + k); return v == null ? d : JSON.parse(v); } catch (e) { return k in memStore ? memStore[k] : d; } },
   set(k, v) { try { localStorage.setItem('sai-lab:' + k, JSON.stringify(v)); } catch (e) { memStore[k] = v; } }
 };
-let solved = store.get('solved', {});
+// "Solved" is never trusted from storage: we keep the script that was accepted and
+// re-grade it on every load. Editing localStorage by hand cannot mark a question solved.
+const passes = (q, script) => { try { return typeof script === 'string' && runQuestion(q, script).results.every(r => r.pass); } catch (e) { return false; } };
+const solved = {};
+{
+  const legacy = store.get('solved', null); // older versions stored a plain flag; re-check the saved code instead
+  for (const q of QS) {
+    const s = store.get('pass:' + q.id, null);
+    if (s != null && passes(q, s)) solved[q.id] = true;
+    else if (legacy && legacy[q.id] && passes(q, store.get('code:' + q.id, ''))) { solved[q.id] = true; store.set('pass:' + q.id, store.get('code:' + q.id, '')); }
+  }
+  if (legacy) { try { localStorage.removeItem('sai-lab:solved'); } catch (e) {} }
+}
 let cur = null, filter = 'all', ptab = 'problem', otab = 'output';
 let last = null; // last run result
 let term = null; // {fs, sh, lines:[], hist:[], hi}
@@ -4003,10 +3833,10 @@ function renderProblem() {
   else {
     const subs = store.get('subs:' + cur.id, 0);
     if (subs < 3 && !solved[cur.id]) body.innerHTML = '<div class="reveal"><p>The solution unlocks after <b>3 submissions</b> (or once you solve it).</p><p>Submissions so far: <b>' + subs + ' / 3</b></p></div>';
-    else if (store.get('reveal:' + cur.id, false)) body.innerHTML = '<p style="color:var(--muted)">One valid solution. Others can pass too.</p><pre><code>' + esc(cur.solution) + '</code></pre><button class="btn" id="loadSol">Load into editor</button>';
+    else if (store.get('reveal:' + cur.id, false)) body.innerHTML = '<p style="color:var(--muted)">One valid solution. Others can pass too.</p><pre><code>' + esc(solutionOf(cur)) + '</code></pre><button class="btn" id="loadSol">Load into editor</button>';
     else { body.innerHTML = '<div class="reveal"><p>Try it yourself first. The exam won\'t show you this.</p><button id="showSol">Reveal solution</button></div>'; }
     const s = $('showSol'); if (s) s.onclick = () => { store.set('reveal:' + cur.id, true); renderProblem(); };
-    const l = $('loadSol'); if (l) l.onclick = () => { setCode(cur.solution); };
+    const l = $('loadSol'); if (l) l.onclick = () => { setCode(solutionOf(cur)); };
   }
 }
 document.querySelector('.problem .tabs').onclick = e => { const t = e.target.closest('[data-pt]'); if (!t) return; ptab = t.dataset.pt; renderProblem(); };
@@ -4036,7 +3866,8 @@ function submit() {
   store.set('subs:' + cur.id, store.get('subs:' + cur.id, 0) + 1);
   if (ptab === 'solution') renderProblem();
   const ok = last.results.every(r => r.pass);
-  if (ok && !solved[cur.id]) { solved[cur.id] = true; store.set('solved', solved); renderList(); renderProblem(); }
+  if (ok) store.set('pass:' + cur.id, ta.value);
+  if (ok && !solved[cur.id]) { solved[cur.id] = true; renderList(); renderProblem(); }
   const n = last.results.filter(r => r.pass).length;
   setStatus(ok ? 'Accepted · ' + n + '/' + last.results.length : 'Wrong answer · ' + n + '/' + last.results.length + ' passed', ok);
   showOut('tests');
@@ -4144,6 +3975,7 @@ function select(id) {
   document.querySelector('.problem').scrollTop = 0;
 }
 select(store.get('current', QS[0].id));
+})();
 })();
 </script>
 </body>

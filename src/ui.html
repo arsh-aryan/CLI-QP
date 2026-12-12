@@ -157,22 +157,45 @@ textarea#code { font: 13px/20px var(--mono); border: 0; outline: 0; resize: none
   </main>
 </div>
 <script>
-/*ENGINE*/
-</script>
-<script>
-/*QUESTIONS*/
-</script>
-<script>
+/* Everything lives inside this closure: nothing is put on window, so the console
+   cannot reach the grader, the checks or your progress. */
 (function () {
 'use strict';
+const G = {};
+/*ENGINE*/
+/*QUESTIONS*/
+(function () {
+'use strict';
+const SAI = G.SAI;
 const { FS, Shell, HOME, modeStr, cmpC, runQuestion } = SAI;
-const QS = SAI_QUESTIONS;
+const QS = G.SAI_QUESTIONS;
+// deep-freeze questions so nothing can rewrite their checks at runtime
+(function freeze(o) { if (o && typeof o === 'object' && !Object.isFrozen(o)) { Object.freeze(o); for (const k of Object.keys(o)) freeze(o[k]); } })(QS);
+// solutions ship obfuscated (not readable with View Source / search) and are decoded only when revealed
+const solutionOf = q => {
+  if (!q.solutionEnc) return q.solution;
+  const b = atob(q.solutionEnc); const k = 'sai-lab/' + q.id; const out = new Uint8Array(b.length);
+  for (let i = 0; i < b.length; i++) out[i] = b.charCodeAt(i) ^ k.charCodeAt(i % k.length);
+  return new TextDecoder().decode(out);
+};
 const memStore = {}; // used when the browser blocks localStorage
 const store = {
   get(k, d) { try { const v = localStorage.getItem('sai-lab:' + k); return v == null ? d : JSON.parse(v); } catch (e) { return k in memStore ? memStore[k] : d; } },
   set(k, v) { try { localStorage.setItem('sai-lab:' + k, JSON.stringify(v)); } catch (e) { memStore[k] = v; } }
 };
-let solved = store.get('solved', {});
+// "Solved" is never trusted from storage: we keep the script that was accepted and
+// re-grade it on every load. Editing localStorage by hand cannot mark a question solved.
+const passes = (q, script) => { try { return typeof script === 'string' && runQuestion(q, script).results.every(r => r.pass); } catch (e) { return false; } };
+const solved = {};
+{
+  const legacy = store.get('solved', null); // older versions stored a plain flag; re-check the saved code instead
+  for (const q of QS) {
+    const s = store.get('pass:' + q.id, null);
+    if (s != null && passes(q, s)) solved[q.id] = true;
+    else if (legacy && legacy[q.id] && passes(q, store.get('code:' + q.id, ''))) { solved[q.id] = true; store.set('pass:' + q.id, store.get('code:' + q.id, '')); }
+  }
+  if (legacy) { try { localStorage.removeItem('sai-lab:solved'); } catch (e) {} }
+}
 let cur = null, filter = 'all', ptab = 'problem', otab = 'output';
 let last = null; // last run result
 let term = null; // {fs, sh, lines:[], hist:[], hi}
@@ -216,10 +239,10 @@ function renderProblem() {
   else {
     const subs = store.get('subs:' + cur.id, 0);
     if (subs < 3 && !solved[cur.id]) body.innerHTML = '<div class="reveal"><p>The solution unlocks after <b>3 submissions</b> (or once you solve it).</p><p>Submissions so far: <b>' + subs + ' / 3</b></p></div>';
-    else if (store.get('reveal:' + cur.id, false)) body.innerHTML = '<p style="color:var(--muted)">One valid solution. Others can pass too.</p><pre><code>' + esc(cur.solution) + '</code></pre><button class="btn" id="loadSol">Load into editor</button>';
+    else if (store.get('reveal:' + cur.id, false)) body.innerHTML = '<p style="color:var(--muted)">One valid solution. Others can pass too.</p><pre><code>' + esc(solutionOf(cur)) + '</code></pre><button class="btn" id="loadSol">Load into editor</button>';
     else { body.innerHTML = '<div class="reveal"><p>Try it yourself first. The exam won\'t show you this.</p><button id="showSol">Reveal solution</button></div>'; }
     const s = $('showSol'); if (s) s.onclick = () => { store.set('reveal:' + cur.id, true); renderProblem(); };
-    const l = $('loadSol'); if (l) l.onclick = () => { setCode(cur.solution); };
+    const l = $('loadSol'); if (l) l.onclick = () => { setCode(solutionOf(cur)); };
   }
 }
 document.querySelector('.problem .tabs').onclick = e => { const t = e.target.closest('[data-pt]'); if (!t) return; ptab = t.dataset.pt; renderProblem(); };
@@ -249,7 +272,8 @@ function submit() {
   store.set('subs:' + cur.id, store.get('subs:' + cur.id, 0) + 1);
   if (ptab === 'solution') renderProblem();
   const ok = last.results.every(r => r.pass);
-  if (ok && !solved[cur.id]) { solved[cur.id] = true; store.set('solved', solved); renderList(); renderProblem(); }
+  if (ok) store.set('pass:' + cur.id, ta.value);
+  if (ok && !solved[cur.id]) { solved[cur.id] = true; renderList(); renderProblem(); }
   const n = last.results.filter(r => r.pass).length;
   setStatus(ok ? 'Accepted · ' + n + '/' + last.results.length : 'Wrong answer · ' + n + '/' + last.results.length + ' passed', ok);
   showOut('tests');
@@ -357,6 +381,7 @@ function select(id) {
   document.querySelector('.problem').scrollTop = 0;
 }
 select(store.get('current', QS[0].id));
+})();
 })();
 </script>
 </body>
