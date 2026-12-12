@@ -4,7 +4,7 @@ Practice for the **S&AI (System and AI Essentials)** coding questions at Medium 
 Write Bash scripts in your browser and get them graded on the final state of the files,
 the same way the exam grades them.
 
-All 20 questions are original. The Medium and Hard ones follow the patterns of the course's
+All 21 questions are original. The Medium and Hard ones follow the patterns of the course's
 questions: file management, hidden files, `find` and `grep` hunts, `chmod` puzzles,
 and Git workflows. The Expert ones add processes and signals, job control, Git branches with
 merge and rebase conflicts, `find -exec`, `umask`, and `awk`.
@@ -34,6 +34,7 @@ Then open `CLI-QP/index.html` in your browser.
 | **Submit** (`⌘/Ctrl + Shift + Enter`) | Runs the hidden checks and shows which ones pass |
 | **Final files** | The file tree after your script ran, with permissions. Click a file to see its contents |
 | **Terminal** | A live shell on the starting files, for exploring one command at a time (`reset` to start over) |
+| **‹ / ›** (`Ctrl/⌘ + \`) | Hides or shows the question list to give the problem more room; the choice is remembered |
 | **Hints / Solution** | Hints for each question. The reference solution unlocks after 3 submissions (or once you solve the question), and then you still choose whether to reveal it |
 
 Your code and solved questions are saved in your own browser, so each person's progress is separate.
@@ -45,12 +46,15 @@ Your code and solved questions are saved in your own browser, so each person's p
 - The Only Readable Badge File: one readable file among many locked at `000`
 - Trace the Incident Code: `grep -r` with decoy lines, then `cut` out the value
 - Repair the Site Generator: fix a broken script on `$PATH`, `chmod +x`, run it
-- Photo Club Shoot Organizer: `mkdir`, `cp`, `mv`, `rm` to an exact structure
+- The Robotics Club Demo Day: a story-style task list with spaces in names, a `-dash` file,
+  hidden files, a copy table, appending, joining files in order, and deleting `.log` files whose
+  names you don't know while keeping look-alikes such as `battery.log.spare`
 
 **Medium: Permissions**
 - Replace the Locked Invoice Template: deleting inside a `555` directory
 - Research Lab Access Matrix: role-based `chmod` with wildcards
-- Intern Handover Kit: `chmod`, moving a directory, appending
+- The Hostel Mailroom: move, `chmod 600`, back up, decode Base64, then use `file` to work out
+  what an extension-less parcel is and unpack it (`tar -xzf`) in the right folder
 
 **Medium: Git**
 - Split the Work Into Two Commits: stage one file per commit
@@ -61,6 +65,8 @@ Your code and solved questions are saved in your own browser, so each person's p
 - Museum Archive Transfer: moving a `555` directory, temporary permissions
 - Hospital Census Lockdown: permissions described in words, 12 steps in order, wildcard purge
 - Farewell Fest Memory Box: spaces in names, a `-dash` file, hidden files, wildcard traps
+- The Batch Time Capsule: a Zip with a gzip'd tar inside, files with misleading names, `file -b`,
+  finding the one real Base64 note among decoys, `chmod 400`
 
 **Expert**
 - Runaway Lab Server: find PIDs with `ps`/`pgrep`, `SIGHUP` only the nginx master, stop a
@@ -80,7 +86,9 @@ write permission on the **directory**, and moving a directory to a new parent ne
 permission on the directory itself.
 
 **Supported:** `ls cd pwd cat echo printf touch mkdir rmdir rm cp mv chmod umask find grep cut head tail wc
-sort (-k -t -n -r -u) uniq (-c -d -u) tr sed (s///) awk xargs stat tree basename dirname bash/sh source`, plus pipes, `;` `&&` `||`,
+sort (-k -t -n -r -u) uniq (-c -d -u) tr sed (s///) awk xargs stat tree basename dirname bash/sh source`,
+`file` `base64` (`-d`) `tar` (`-c -x -t -z -v -f -C`) `gzip`/`gunzip`/`zcat` `zip`/`unzip` (`-l -d`), and `man` for the
+commands the questions rely on, plus pipes, `;` `&&` `||`,
 redirects (`>` `>>` `<` `2>` `2>&1` `&>`), heredocs (`<< 'EOF'`), wildcards, `{a,b}` braces, quotes,
 `$VAR`, `$(cmd)`, `$$`, `$!`, and running scripts with `./script` or from `$PATH`.
 

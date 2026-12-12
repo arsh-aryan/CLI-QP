@@ -1133,7 +1133,6 @@ CMDS.basename = (a, io) => { let b = (a[0] || '').replace(/\/+$/, '').split('/')
 CMDS.dirname = (a, io) => { const p = (a[0] || '').replace(/\/+$/, ''); const i = p.lastIndexOf('/'); io.out((i < 0 ? '.' : i === 0 ? '/' : p.slice(0, i)) + '\n'); return 0; };
 CMDS.which = function (args, io) { let st = 0; for (const a of args) { if (CMDS[a]) { io.out('/usr/bin/' + a + '\n'); continue; } let f = false; for (const d of this.vars.PATH.split(':')) { if (this.fs.get(d + '/' + a, '/')) { io.out(d + '/' + a + '\n'); f = true; break; } } if (!f) st = 1; } return st; };
 CMDS.type = function (args, io) { for (const a of args) io.out(a + (CMDS[a] ? ' is /usr/bin/' + a : ' not found') + '\n'); return 0; };
-CMDS.file = function (args, io) { for (const a of args) { const r = this.fs.resolve(a, this.cwd); io.out(a + ': ' + (!r.node ? 'cannot open' : r.node.type === 'dir' ? 'directory' : r.node.content === '' ? 'empty' : r.node.content.startsWith('#!') ? 'Bourne-Again shell script, ASCII text executable' : 'ASCII text') + '\n'); } return 0; };
 CMDS.bash = CMDS.sh = function (args, io) {
   if (args[0] === '-c') return this.runScript(args[1] || '', args.slice(2), io);
   if (!args.length) { io.err('bash: interactive sub-shells are not supported here\n'); return 1; }
@@ -1146,7 +1145,6 @@ CMDS.python3 = CMDS.python = function (args, io, name) { io.err(name + ': not av
 CMDS.sudo = function (args, io) { io.err('student is not in the sudoers file.  This incident will be reported.\n'); return 1; };
 CMDS.chown = function (args, io) { io.err("chown: changing ownership: Operation not permitted (everything here is already owned by student)\n"); return 1; };
 CMDS.ln = function (args, io) { io.err('ln: links are not supported in this simulator\n'); return 1; };
-CMDS.man = function (args, io) { io.out('No manual pages in the simulator. Try `help` for the command list.\n'); return 0; };
 CMDS.help = function (args, io) {
   io.out('Supported commands:\n' + Object.keys(CMDS).filter(k => !['egrep', ':', '.', 'vi', 'emacs', 'code'].includes(k)).sort().join('  ') + '\n\nAlso supported: pipes |, ; && ||, redirects > >> < 2> 2>&1 &>, heredocs <<EOF, globs * ? [..], braces {a,b}, quotes, $VAR, $(cmd), $$ $!, background jobs with &, ./script and PATH lookup.\n');
   return 0;
@@ -1750,6 +1748,270 @@ CMDS.awk = function (args, io) {
   return st;
 };
 
+
+/* ---------------- encodings, archives, file, man ---------------- */
+// Archives are stored as text with a real-looking magic header followed by JSON, so cp/mv keep working.
+const TAR_MAGIC = 'ustar\u0000', GZ_MAGIC = '\u001f\u008b\u0008', ZIP_MAGIC = 'PK\u0003\u0004';
+function b64enc(s) { const bytes = new TextEncoder().encode(s); let bin = ''; for (const b of bytes) bin += String.fromCharCode(b); return btoa(bin); }
+function b64dec(s) { const bin = atob(s); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return new TextDecoder('utf-8', { fatal: false }).decode(u); }
+// entries: [{ p: 'dir/' | 'dir/file', m: mode, c: content }]
+function makeTar(entries) { return TAR_MAGIC + JSON.stringify(entries.map(e => Object.assign({ m: e.p.endsWith('/') ? 0o755 : 0o644 }, e))); }
+function makeGz(name, content) { return GZ_MAGIC + JSON.stringify({ n: name, c: content }); }
+function makeZip(entries) { return ZIP_MAGIC + JSON.stringify(entries.map(e => Object.assign({ m: e.p.endsWith('/') ? 0o755 : 0o644 }, e))); }
+function readArchive(content, kind) {
+  const magic = kind === 'tar' ? TAR_MAGIC : kind === 'gz' ? GZ_MAGIC : ZIP_MAGIC;
+  if (typeof content !== 'string' || !content.startsWith(magic)) return null;
+  try { return JSON.parse(content.slice(magic.length)); } catch (e) { return null; }
+}
+function fileType(n, name) {
+  if (n.type === 'dir') return 'directory';
+  const c = n.content;
+  if (c === '') return 'empty';
+  if (c.startsWith(TAR_MAGIC)) return 'POSIX tar archive (GNU)';
+  if (c.startsWith(GZ_MAGIC)) { const g = readArchive(c, 'gz'); return 'gzip compressed data, was "' + (g ? g.n : name) + '", last modified: Sun Dec  6 22:14:09 2026, from Unix, original size modulo 2^32 ' + (g ? g.c.length : 0); }
+  if (c.startsWith(ZIP_MAGIC)) return 'Zip archive data, at least v2.0 to extract, compression method=deflate';
+  if (c.startsWith('\u0089PNG') || c.startsWith('PNG-DATA')) return 'PNG image data, 640 x 480, 8-bit/color RGBA, non-interlaced';
+  if (c.startsWith('JPEG')) return 'JPEG image data, JFIF standard 1.01';
+  if (/^#!\s*\/(usr\/)?bin\/(env )?bash/.test(c)) return 'Bourne-Again shell script, ASCII text executable';
+  if (/^#!\s*\/(usr\/)?bin\/(env )?sh/.test(c)) return 'POSIX shell script, ASCII text executable';
+  if (/^#!\s*\/usr\/bin\/(env )?python/.test(c)) return 'Python script, ASCII text executable';
+  const ascii = /^[\x09\x0a\x0d\x20-\x7e]*$/.test(c);
+  const lines = c.endsWith('\n') ? '' : ', with no line terminators';
+  if (ascii) return (/^\s*[\[{]/.test(c) && /[\]}]\s*$/.test(c) ? 'JSON text data' : 'ASCII text') + lines;
+  if (/^[\x00-\x08\x0e-\x1f]/.test(c)) return 'data';
+  return 'Unicode text, UTF-8 text' + lines;
+}
+CMDS.file = function (args, io) {
+  let brief = false, mime = false; const files = [];
+  for (const a of args) { if (a === '-b' || a === '--brief') brief = true; else if (a === '-i' || a === '--mime') mime = true; else if (a.startsWith('-') && a !== '-') { io.err("file: invalid option -- '" + a.slice(1) + "'\n"); return 1; } else files.push(a); }
+  if (!files.length) { io.err('Usage: file [-bi] file ...\n'); return 1; }
+  const w = Math.max(...files.map(f => f.length)) + 1;
+  for (const f of files) {
+    const r = this.fs.resolve(f, this.cwd);
+    let t;
+    if (r.err) t = "cannot open `" + f + "' (" + r.err + ')';
+    else if (!r.node) t = "cannot open `" + f + "' (No such file or directory)";
+    else if (r.node.type === 'file' && !can(r.node, 'r')) t = 'regular file, no read permission';
+    else t = fileType(r.node, r.name);
+    if (mime) t = /tar/.test(t) ? 'application/x-tar; charset=binary' : /gzip/.test(t) ? 'application/gzip; charset=binary' : /Zip/.test(t) ? 'application/zip; charset=binary' : t === 'directory' ? 'inode/directory; charset=binary' : /PNG/.test(t) ? 'image/png; charset=binary' : 'text/plain; charset=us-ascii';
+    io.out(brief ? t + '\n' : (f + ':').padEnd(w) + ' ' + t + '\n');
+  }
+  return 0;
+};
+CMDS.base64 = function (args, io) {
+  let dec = false, wrap = 76, ignore = false; const files = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === '-d' || a === '--decode' || a === '-D') dec = true;
+    else if (a === '-w') wrap = +args[++i]; else if (a.startsWith('--wrap=')) wrap = +a.slice(7); else if (/^-w\d+$/.test(a)) wrap = +a.slice(2);
+    else if (a === '-i' || a === '--ignore-garbage') ignore = true;
+    else if (a.startsWith('-') && a !== '-') { io.err("base64: invalid option -- '" + a.replace(/^-+/, '') + "'\nTry 'base64 --help' for more information.\n"); return 1; }
+    else files.push(a);
+  }
+  if (files.length > 1) { io.err("base64: extra operand '" + files[1] + "'\n"); return 1; }
+  const text = files.length ? this.readFile(files[0], io, 'base64') : io.stdin;
+  if (text == null) return 1;
+  if (dec) {
+    let s = text.replace(/\s+/g, '');
+    if (ignore) s = s.replace(/[^A-Za-z0-9+/=]/g, '');
+    if (!/^[A-Za-z0-9+/]*={0,2}$/.test(s) || s.length % 4 === 1) { io.err('base64: invalid input\n'); return 1; }
+    try { io.out(b64dec(s.length % 4 ? s + '='.repeat(4 - s.length % 4) : s)); } catch (e) { io.err('base64: invalid input\n'); return 1; }
+    return 0;
+  }
+  const e = b64enc(text);
+  io.out((wrap > 0 ? e.match(new RegExp('.{1,' + wrap + '}', 'g')) || [''] : [e]).join('\n') + '\n');
+  return 0;
+};
+// write extracted entries below a directory, creating folders as needed (permission-checked)
+function extractEntries(sh, destAbs, entries, io, cmd, verbose, label) {
+  for (const e of entries) {
+    const rel = e.p.replace(/\/+$/, ''); if (!rel) continue;
+    const parts = rel.split('/'); let d = sh.fs.get(destAbs, '/'); let path = destAbs;
+    for (let i = 0; i < parts.length; i++) {
+      const last = i === parts.length - 1; const nm = parts[i]; path += '/' + nm;
+      let c = d.children.get(nm);
+      if (last && !e.p.endsWith('/')) {
+        if (!can(d, 'w')) { io.err(cmd + ': ' + rel + ': Cannot open: Permission denied\n'); return false; }
+        if (c && c.type === 'dir') { io.err(cmd + ': ' + rel + ': Cannot open: Is a directory\n'); return false; }
+        if (c && !can(c, 'w')) { io.err(cmd + ': ' + rel + ': Cannot open: Permission denied\n'); return false; }
+        const f = new Node('file', e.m); f.content = e.c || ''; f.mtime = tick(); d.children.set(nm, f);
+      } else {
+        if (!c) { if (!can(d, 'w')) { io.err(cmd + ': ' + rel + ': Cannot mkdir: Permission denied\n'); return false; } c = new Node('dir', last ? e.m : 0o755); d.children.set(nm, c); }
+        else if (c.type !== 'dir') { io.err(cmd + ': ' + rel + ': Cannot mkdir: Not a directory\n'); return false; }
+        d = c;
+      }
+    }
+    if (verbose) io.out((label ? label(e) : e.p) + '\n');
+  }
+  return true;
+}
+// collect paths into entries (for tar -c / zip -r)
+function collectEntries(sh, paths, io, cmd, recursive) {
+  const out = [];
+  const walk = (node, p) => {
+    if (node.type === 'dir') { out.push({ p: p + '/', m: node.mode }); if (recursive) for (const [k, c] of [...node.children].sort((a, b) => cmpC(a[0], b[0]))) walk(c, p + '/' + k); }
+    else { if (!can(node, 'r')) { io.err(cmd + ': ' + p + ': Cannot open: Permission denied\n'); return; } out.push({ p, m: node.mode, c: node.content }); }
+  };
+  for (const p of paths) {
+    const r = sh.fs.resolve(p, sh.cwd);
+    if (r.err || !r.node) { io.err(cmd + ': ' + p + ': Cannot stat: No such file or directory\n'); out.bad = true; continue; }
+    walk(r.node, p.replace(/\/+$/, '').replace(/^\.\//, ''));
+  }
+  return out;
+}
+CMDS.tar = function (args, io) {
+  let mode = null, gz = false, verbose = false, file = null, dir = null; const paths = [];
+  const take = (flags, i) => {
+    let consumed = 0;
+    for (const ch of flags) {
+      if ('cxt'.includes(ch)) { if (mode && mode !== ch) { io.err("tar: You may not specify more than one '-Acdtrux', '--delete' or  '--test-label' option\n"); return -1; } mode = ch; }
+      else if (ch === 'z') gz = true; else if (ch === 'v') verbose = true;
+      else if (ch === 'f') { file = args[i + 1 + consumed]; consumed++; }
+      else if (ch === 'C') { dir = args[i + 1 + consumed]; consumed++; }
+      else if (ch === 'p' || ch === 'o') {}
+      else { io.err("tar: invalid option -- '" + ch + "'\nTry 'tar --help' or 'tar --usage' for more information.\n"); return -1; }
+    }
+    return consumed;
+  };
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a.startsWith('--')) {
+      const [k, v] = a.slice(2).split('=');
+      if (k === 'extract' || k === 'get') mode = 'x'; else if (k === 'create') mode = 'c'; else if (k === 'list') mode = 't';
+      else if (k === 'gzip' || k === 'gunzip') gz = true; else if (k === 'verbose') verbose = true;
+      else if (k === 'file') file = v != null ? v : args[++i]; else if (k === 'directory') dir = v != null ? v : args[++i];
+      else { io.err("tar: unrecognized option '" + a + "'\n"); return 2; }
+      continue;
+    }
+    if (a.startsWith('-') || (i === 0 && /^[cxtzvfC]+$/.test(a))) { const n = take(a.replace(/^-/, ''), i); if (n < 0) return 2; i += n; continue; }
+    paths.push(a);
+  }
+  if (!mode) { io.err("tar: You must specify one of the '-Acdtrux', '--delete' or '--test-label' options\nTry 'tar --help' or 'tar --usage' for more information.\n"); return 2; }
+  if (!file) { io.err('tar: Refusing to read archive contents from terminal (missing -f option?)\ntar: Error is not recoverable: exiting now\n'); return 2; }
+  if (mode === 'c') {
+    if (!paths.length) { io.err('tar: Cowardly refusing to create an empty archive\n'); return 2; }
+    const entries = collectEntries(this, paths, io, 'tar', true);
+    if (verbose) for (const e of entries) io.out(e.p + '\n');
+    let data = makeTar(entries); if (gz) data = makeGz(file.replace(/\.(tgz|gz)$/, '.tar').split('/').pop(), data);
+    const o = this.openWrite(file, false);
+    if (o.err) { io.err('tar: ' + file + ': Cannot open: ' + o.err + '\n'); return 2; }
+    o.node.content = data; o.node.mtime = tick();
+    return entries.bad ? 2 : 0;
+  }
+  const raw = this.readFile(file, { err: s => io.err(s.replace(/^tar: /, 'tar: ').replace(': No such file', ': Cannot open: No such file')) }, 'tar');
+  if (raw == null) { io.err('tar: Error is not recoverable: exiting now\n'); return 2; }
+  let content = raw;
+  if (content.startsWith(GZ_MAGIC)) { const g = readArchive(content, 'gz'); content = g ? g.c : ''; }
+  else if (gz) { io.err('\ngzip: stdin: not in gzip format\ntar: Child returned status 1\ntar: Error is not recoverable: exiting now\n'); return 2; }
+  const entries = readArchive(content, 'tar');
+  if (!entries) { io.err('tar: This does not look like a tar archive\ntar: Exiting with failure status due to previous errors\n'); return 2; }
+  const want = paths.length ? entries.filter(e => paths.some(p => e.p === p || e.p.replace(/\/$/, '') === p.replace(/\/$/, '') || e.p.startsWith(p.replace(/\/?$/, '/')))) : entries;
+  if (mode === 't') {
+    for (const e of want) io.out(verbose ? (e.p.endsWith('/') ? 'd' : '-') + modeStr({ type: 'file', mode: e.m }).slice(1) + ' student/student ' + String((e.c || '').length).padStart(6) + ' 2026-12-06 22:14 ' + e.p + '\n' : e.p + '\n');
+    return 0;
+  }
+  const target = dir || '.';
+  const r = this.fs.resolve(target, this.cwd);
+  if (r.err || !r.node || r.node.type !== 'dir') { io.err('tar: ' + target + ': Cannot open: No such file or directory\ntar: Error is not recoverable: exiting now\n'); return 2; }
+  return extractEntries(this, r.abs || '/', want, io, 'tar', verbose) ? 0 : 2;
+};
+CMDS.gzip = CMDS.gunzip = CMDS.zcat = function (args, io, name) {
+  let dec = name !== 'gzip', keep = false, toOut = name === 'zcat', list = false; const files = [];
+  for (const a of args) {
+    if (/^-[dckvlf]+$/.test(a)) { if (a.includes('d')) dec = true; if (a.includes('c')) toOut = true; if (a.includes('k')) keep = true; if (a.includes('l')) list = true; }
+    else if (a === '--decompress') dec = true; else if (a === '--stdout') toOut = true; else if (a === '--keep') keep = true;
+    else if (a.startsWith('-')) { io.err(name + ": invalid option -- '" + a.replace(/^-+/, '') + "'\n"); return 1; }
+    else files.push(a);
+  }
+  if (!files.length) {
+    if (dec) { const g = readArchive(io.stdin, 'gz'); if (!g) { io.err(name + ': stdin: not in gzip format\n'); return 1; } io.out(g.c); return 0; }
+    io.out(makeGz('', io.stdin)); return 0;
+  }
+  let st = 0;
+  for (const f of files) {
+    const r = this.fs.resolve(f, this.cwd);
+    if (r.err || !r.node) { io.err(name + ': ' + f + ': No such file or directory\n'); st = 1; continue; }
+    if (r.node.type === 'dir') { io.err(name + ': ' + f + ' is a directory -- ignored\n'); st = 1; continue; }
+    if (!can(r.node, 'r')) { io.err(name + ': ' + f + ': Permission denied\n'); st = 1; continue; }
+    if (dec) {
+      if (!toOut && !/\.(gz|tgz|z)$/i.test(f)) { io.err(name + ': ' + f + ': unknown suffix -- ignored\n'); st = 1; continue; }
+      const g = readArchive(r.node.content, 'gz'); if (!g) { io.err(name + ': ' + f + ': not in gzip format\n'); st = 1; continue; }
+      if (list) { io.out('         compressed        uncompressed  ratio uncompressed_name\n' + String(r.node.content.length).padStart(19) + String(g.c.length).padStart(20) + '  42.0% ' + f.replace(/\.gz$/, '') + '\n'); continue; }
+      if (toOut) { io.out(g.c); continue; }
+      const outName = f.replace(/\.tgz$/i, '.tar').replace(/\.(gz|z)$/i, '');
+      const o = this.openWrite(outName, false); if (o.err) { io.err(name + ': ' + outName + ': ' + o.err + '\n'); st = 1; continue; }
+      o.node.content = g.c; o.node.mode = r.node.mode;
+    } else {
+      if (/\.gz$/.test(f)) { io.err('gzip: ' + f + ' already has .gz suffix -- unchanged\n'); st = 1; continue; }
+      const data = makeGz(f.split('/').pop(), r.node.content);
+      if (toOut) { io.out(data); continue; }
+      const o = this.openWrite(f + '.gz', false); if (o.err) { io.err('gzip: ' + f + '.gz: ' + o.err + '\n'); st = 1; continue; }
+      o.node.content = data; o.node.mode = r.node.mode;
+    }
+    if (!keep && !toOut) { if (!can(r.parent, 'w')) { io.err(name + ': ' + f + ': Permission denied\n'); st = 1; continue; } r.parent.children.delete(r.name); }
+  }
+  return st;
+};
+CMDS.unzip = function (args, io) {
+  let dir = null, list = false, quiet = false, over = false; const pos = [];
+  for (let i = 0; i < args.length; i++) { const a = args[i]; if (a === '-d') dir = args[++i]; else if (a === '-l') list = true; else if (a === '-q') quiet = true; else if (a === '-o') over = true; else if (a.startsWith('-')) { io.err('unzip:  invalid option ' + a + '\n'); return 10; } else pos.push(a); }
+  const f = pos[0]; if (!f) { io.err('UnZip 6.00 of 20 April 2009. Usage: unzip [-l] file[.zip] [-d exdir]\n'); return 0; }
+  const r = this.fs.resolve(f, this.cwd);
+  if (r.err || !r.node || r.node.type !== 'file') { io.err('unzip:  cannot find or open ' + f + ', ' + f + '.zip or ' + f + '.ZIP.\n'); return 9; }
+  const entries = readArchive(r.node.content, 'zip');
+  if (!entries) { io.err('Archive:  ' + f + '\n  End-of-central-directory signature not found.  Either this file is not\n  a zipfile, or it constitutes one disk of a multi-part archive.\nunzip:  cannot find zipfile directory in one of ' + f + ' or\n        ' + f + '.zip, and cannot find ' + f + '.ZIP, period.\n'); return 9; }
+  if (list) {
+    io.out('Archive:  ' + f + '\n  Length      Date    Time    Name\n---------  ---------- -----   ----\n');
+    let tot = 0; for (const e of entries) { const n = (e.c || '').length; tot += n; io.out(String(n).padStart(9) + '  2026-12-06 22:14   ' + e.p + '\n'); }
+    io.out('---------                     -------\n' + String(tot).padStart(9) + '                     ' + entries.length + ' files\n'); return 0;
+  }
+  const target = dir || '.';
+  if (dir) { const d = this.fs.resolve(dir, this.cwd); if (!d.node && !d.err && d.parent && can(d.parent, 'w')) { d.parent.children.set(d.name, new Node('dir', 0o777 & ~this.umask)); } }
+  const t = this.fs.resolve(target, this.cwd);
+  if (t.err || !t.node || t.node.type !== 'dir') { io.err('checkdir:  cannot create extraction directory: ' + target + '\n'); return 3; }
+  if (!quiet) io.out('Archive:  ' + f + '\n');
+  return extractEntries(this, t.abs || '/', entries, quiet ? { out() {}, err: io.err } : io, 'unzip', !quiet, e => (e.p.endsWith('/') ? '   creating: ' : '  inflating: ') + (dir ? dir.replace(/\/$/, '') + '/' : '') + e.p) ? 0 : 1;
+};
+CMDS.zip = function (args, io) {
+  let rec = false; const pos = [];
+  for (const a of args) { if (/^-[rq9]+$/.test(a)) { if (a.includes('r')) rec = true; } else if (a.startsWith('-')) { io.err('zip error: Invalid command arguments (unknown option ' + a + ')\n'); return 16; } else pos.push(a); }
+  if (pos.length < 2) { io.err('zip error: Nothing to do!\n'); return 12; }
+  let out = pos[0]; if (!/\.zip$/i.test(out)) out += '.zip';
+  const entries = collectEntries(this, pos.slice(1), io, 'zip', rec);
+  for (const e of entries) io.out('  adding: ' + e.p + (e.p.endsWith('/') ? ' (stored 0%)' : ' (deflated 38%)') + '\n');
+  const o = this.openWrite(out, false); if (o.err) { io.err('zip I/O error: ' + o.err + '\n'); return 15; }
+  o.node.content = makeZip(entries); return entries.bad ? 18 : 0;
+};
+const MAN = {
+  tar: ['tar - an archiving utility', 'tar -c [-z] -f ARCHIVE FILE...\n       tar -x [-z] [-v] -f ARCHIVE [-C DIR]\n       tar -t [-v] -f ARCHIVE', '-c, --create      create a new archive\n-x, --extract     extract files from an archive\n-t, --list        list the contents of an archive\n-f, --file=ARCHIVE  use archive file ARCHIVE (must come right before the name)\n-z, --gzip        filter the archive through gzip (when extracting, compression is detected automatically)\n-v, --verbose     list files as they are processed\n-C, --directory=DIR  change to DIR before extracting\n\nExamples:\n  tar -xf box.tar            # extract here\n  tar -xzf box.tar.gz -C out # extract a gzip-compressed tar into out/\n  tar -tf box.tar            # list without extracting'],
+  gzip: ['gzip, gunzip, zcat - compress or expand files', 'gzip [-dck] FILE...\n       gunzip [-ck] FILE.gz...\n       zcat FILE.gz', '-d  decompress (same as gunzip)\n-c  write to standard output, keep the original\n-k  keep the input file\n\ngunzip only accepts names ending in .gz/.tgz; rename other files first, or use zcat / gzip -dc.\nA .tar.gz file is a tar archive inside gzip: tar -xzf handles both steps.'],
+  unzip: ['unzip - list and extract files in a ZIP archive', 'unzip [-l] [-q] [-o] FILE [-d EXDIR]', '-l        list the archive contents\n-d EXDIR  extract into EXDIR (created if needed)\n-q        quiet\n-o        overwrite without asking\nThe archive does not need a .zip extension.'],
+  zip: ['zip - package files into a ZIP archive', 'zip [-r] ARCHIVE.zip FILE...', '-r  include directories recursively'],
+  base64: ['base64 - base64 encode/decode data', 'base64 [-d] [-w COLS] [FILE]', 'With no FILE, read standard input.\n-d, --decode   decode data\n-w COLS        wrap encoded lines after COLS characters (0 = no wrapping)\n-i             when decoding, ignore non-alphabet characters\n\nExample: base64 -d secret.b64 > secret.txt'],
+  file: ['file - determine file type', 'file [-b] [-i] FILE...', 'file looks at the content (magic numbers), not the name or extension.\n-b  brief: do not print the file name\n-i  print a MIME type instead'],
+  chmod: ['chmod - change file mode bits', 'chmod [-R] MODE FILE...', 'MODE is octal (644, 750, 444…) or symbolic ([ugoa][+-=][rwxX], e.g. u+x,g-w,o=).\nr=4 w=2 x=1, digits are owner/group/others.\n-R  change files and directories recursively'],
+  find: ['find - search for files in a directory hierarchy', 'find [PATH...] [EXPRESSION]', '-name PAT / -iname PAT    match the base name (quote the pattern)\n-type f|d                 regular file / directory\n-perm MODE | -MODE | /MODE  exact / all bits set / any bit set\n-empty -size N[ck] -mtime N -maxdepth N\n! or -not                 negate the next test\n-exec CMD {} \\;           run CMD for each match ({} is the path)\n-exec CMD {} +            run CMD once with many paths\n-delete                   delete matches'],
+  mv: ['mv - move (rename) files', 'mv [-inv] SOURCE... DEST', 'Use -- to end options, e.g. mv -- -file.txt file.txt (or mv ./-file.txt file.txt).\nQuote names that contain spaces.'],
+  cp: ['cp - copy files and directories', 'cp [-rpinv] SOURCE... DEST', '-r  copy directories recursively\n-p  preserve mode and timestamps\n-n  do not overwrite an existing file'],
+  rm: ['rm - remove files or directories', 'rm [-rfiv] FILE...', '-r  remove directories and their contents\n-f  ignore nonexistent files, never prompt\nWildcards like * do not match hidden files (names starting with .).'],
+  ls: ['ls - list directory contents', 'ls [-laAhRd1] [FILE]...', '-a  include hidden entries and . ..\n-A  include hidden entries but not . ..\n-l  long format with permissions\n-R  recursive\n-d  list directories themselves'],
+  mkdir: ['mkdir - make directories', 'mkdir [-p] [-m MODE] DIR...', '-p  create parent directories as needed, no error if existing\n-m  set the mode of the new directory'],
+  cat: ['cat - concatenate files and print on the standard output', 'cat [-nA] [FILE]...', 'Files are printed in the order given: cat a b > c joins a then b into c.'],
+  kill: ['kill - send a signal to a process', 'kill [-s SIGNAL | -SIGNAL] PID | %JOB...\n       kill -l [SIGNAL]', '-l        list signal names\n-0        send no signal: only check that PID exists and may be signalled\nDefault signal is TERM (15). KILL (9) cannot be caught or ignored.\nNote: bash has no "kill -p". Use pgrep NAME or pidof NAME to find PIDs.'],
+  ps: ['ps - report a snapshot of the current processes', 'ps [aux | -ef] [-o FORMAT] [-p PID] [-C NAME] [-u USER] [--sort=KEY]', '-e / -A  all processes        aux  BSD all-users format\n-f       full format          -o pid,ppid,stat,%cpu,comm,args  choose columns (col= hides header)\n--sort=-%cpu  sort descending by CPU'],
+  awk: ['awk - pattern scanning and processing language', "awk [-F SEP] [-v VAR=VAL] 'PATTERN { ACTION }' [FILE]...", '$1..$NF fields, NR line number, NF field count\nBEGIN { } runs first, END { } runs last\nExample: awk -F, \'$3 > 50 { print $1 }\' marks.csv'],
+  grep: ['grep - print lines that match patterns', 'grep [-rinvcloEFw] PATTERN [FILE]...', '-r recursive  -i ignore case  -n line numbers  -v invert  -c count  -l file names only  -o only the match  -E extended regex  -w whole words'],
+  git: ['git - the stupid content tracker', 'git <command> [<args>]', 'Common: status add commit log diff branch switch merge rebase pull push fetch stash.\nRun git help for the list the simulator supports.'],
+};
+CMDS.man = function (args, io) {
+  const name = args.filter(a => !a.startsWith('-'))[0];
+  if (!name) { io.err('What manual page do you want?\nFor example, try \'man man\'.\n'); return 1; }
+  const k = name === 'gunzip' || name === 'zcat' ? 'gzip' : name;
+  const p = MAN[k];
+  if (!p) { io.err('No manual entry for ' + name + (CMDS[name] ? '\n(the simulator supports ' + name + '; try `' + name + ' --help`)' : '') + '\n'); return 16; }
+  io.out(k.toUpperCase() + '(1)                     User Commands                     ' + k.toUpperCase() + '(1)\n\nNAME\n       ' + p[0] + '\n\nSYNOPSIS\n       ' + p[1] + '\n\nDESCRIPTION\n' + p[2].split('\n').map(l => '       ' + l).join('\n') + '\n');
+  return 0;
+};
 
 /* ---------------- git ---------------- */
 function walkFiles(n, base, out) {
@@ -2692,6 +2954,6 @@ function runQuestion(q, script) {
 }
 
 G.SAI = { FS, Shell, Node, HOME, can, modeStr, cmpC, runQuestion, inspector, makeLocalRepo, makeRemote, addRemoteCommit, makeCommit, parseMode, lex, parse,
-  commitOn, branchFrom, syncWorktree, cloneInto, normRepo, resolveRef, isAncestor, merge3, SIGNAMES,
+  commitOn, branchFrom, syncWorktree, cloneInto, makeTar, makeGz, makeZip, b64enc, b64dec, normRepo, resolveRef, isAncestor, merge3, SIGNAMES,
   reset() { hashSeed = 4242; clock = Date.UTC(2026, 11, 7, 4, 30, 0); } };
 })(typeof window !== 'undefined' ? window : globalThis);

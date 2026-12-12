@@ -1,7 +1,7 @@
 /* S&AI Practice Lab — original practice questions modelled on the Medium/Hard exam patterns */
 (function (G) {
 'use strict';
-const { makeLocalRepo, makeRemote, addRemoteCommit } = G.SAI;
+const { makeLocalRepo, makeRemote, addRemoteCommit, makeTar, makeGz, makeZip, b64enc } = G.SAI;
 const noRmR = H => !H.usedCmd(/\brm\s+(-\w*[rR]|--recursive)/);
 
 const Q = [];
@@ -161,47 +161,114 @@ new-site
 ls -R site`
 });
 
+const ROBO = {
+  lfMotors: 'Motors: 2x N20 micro gear, 300 RPM\n', calib: 'Sensor threshold: 512\nLine width: 18 mm\n', pid: 'Kp=1.2 Ki=0.0 Kd=0.8\n',
+  sbMotors: 'Motors: 2x 12V DC, 1000 RPM, high torque\n', armour: 'Armour: 2 mm aluminium wedge\n', log: 'Week 1: chassis built\nWeek 2: sensors wired\nWeek 3: first test run\n',
+  line: 'Demo Ready: Sumo Champion - Meera',
+  junk: ['burnt1.log', 'burnt2.log', 'fried_driver.log', 'smoke test 7.log', 'esc-failure.log', 'overheat_03.log'],
+  spares: ['servo1.spare', 'gearbox.spare', 'wheel 2.spare', 'battery.log.spare', '-tyre.spare'],
+};
+const RB = 'robolab/meera/';
 Q.push({
-  id: 'photo-shoot', title: 'Photo Club Shoot Organizer', difficulty: 'medium', topics: ['mkdir', 'cp', 'mv', 'rm'],
+  id: 'robotics-demo', title: 'The Robotics Club Demo Day', difficulty: 'medium', topics: ['Spaces in names', 'Dash files', 'Hidden files', 'Wildcards', 'cat order', 'chmod'],
   statement: `
-<p>The photo club wants every shoot folder organised the same way. Build it from scratch.</p>
-<p><b>Steps to follow:</b></p>
-<ol>
-<li>Create a folder called <code>shoot_day1</code>.</li>
-<li>Inside it, create three files: <code>img_01.raw</code>, <code>img_02.raw</code>, <code>img_03.raw</code>.</li>
-<li>Make a copy of <code>img_01.raw</code> named <code>img_01_backup.raw</code>.</li>
-<li>Create a folder <code>rejected</code> inside <code>shoot_day1</code> and move <code>img_03.raw</code> into it.</li>
-<li>Rename <code>img_02.raw</code> to <code>cover.raw</code>.</li>
-<li>Create a folder <code>edits</code> inside <code>shoot_day1</code> and copy <code>cover.raw</code> into it as <code>cover_edit.raw</code>.</li>
-<li>Delete <code>img_01_backup.raw</code>.</li>
-</ol>
-<p><b>Final structure must be exactly:</b></p>
-<pre>shoot_day1/
-├── cover.raw
-├── edits/
-│   └── cover_edit.raw
-├── img_01.raw
-└── rejected/
-    └── img_03.raw</pre>`,
-  setup(fs) {},
+<p><b>Meera</b> is 14 and her two robots are the stars of the school's robotics club: the <b>line follower</b> (small, light, tuned for accuracy) and the <b>sumo bot</b> (heavy, armoured, built to push). The club's <i>Circuit Breakers</i> demo day is on Saturday, and her folder is a mess. Help her set up the stage, sort out both robots, record her progress and clean the workbench before the judges arrive.</p>
+<h4>Given Directory Structure</h4>
+<pre>robolab/
+├── meera/
+│   ├── line follower/
+│   │   ├── motors.txt
+│   │   ├── -calibration.txt
+│   │   └── .pid_tuning
+│   ├── sumo bot/
+│   │   ├── motors.txt
+│   │   └── armour.txt
+│   └── build log.txt
+├── workbench/
+│   ├── burnt1.log
+│   ├── burnt2.log
+│   ├── ... (more .log files, names unknown)
+│   ├── .panic.log
+│   ├── wiring.log.txt
+│   ├── servo1.spare
+│   └── ... (more .spare files, names unknown)
+├── stage/
+└── judges.rules</pre>
+<h4>Tasks to Perform</h4>
+<p><b>1. Build the trophy shelf.</b><br>Inside <code>robolab/stage/</code>, create the nested path <code>trophy shelf/2026/</code>. The folder <code>trophy shelf</code> has a space in its name.</p>
+<p><b>2. Show off both sets of motors.</b><br>Copy both <code>motors.txt</code> files into <code>robolab/stage/trophy shelf/2026/</code>:</p>
+<table><tr><th>Source</th><th>Copy name</th></tr>
+<tr><td><code>meera/line follower/motors.txt</code></td><td><code>line follower motors.txt</code></td></tr>
+<tr><td><code>meera/sumo bot/motors.txt</code></td><td><code>sumo bot motors.txt</code></td></tr></table>
+<p>Both original <code>motors.txt</code> files must stay where they are.</p>
+<p><b>3. Tune the line follower.</b></p>
+<ul>
+<li>Inside <code>meera/line follower/</code>, rename <code>-calibration.txt</code> to <code>calibration.txt</code>.</li>
+<li>Move <code>meera/line follower/.pid_tuning</code> into <code>meera/sumo bot/</code> and rename it to <code>.sumo_tuning</code>. It must stay a hidden file.</li>
+<li>Both files must be moved or renamed. Don't copy them and then delete the originals.</li>
+</ul>
+<p><b>4. Record the progress.</b></p>
+<ul>
+<li>Copy <code>meera/build log.txt</code> into <code>robolab/stage/</code> as <code>log backup.txt</code>. The backup must hold the log as it is now.</li>
+<li>Append this exact line to <code>meera/build log.txt</code>:<br><code>${ROBO.line}</code></li>
+<li>Create <code>robolab/stage/robot.txt</code> by joining the contents of these files, in exactly this order:
+<ol><li><code>line follower/calibration.txt</code></li><li><code>line follower/motors.txt</code></li><li><code>sumo bot/motors.txt</code></li><li><code>sumo bot/armour.txt</code></li><li><code>build log.txt</code> (with the new line)</li></ol></li>
+</ul>
+<p><b>5. Clean the workbench and lock the stage.</b></p>
+<ul>
+<li>Delete <b>every</b> visible file in <code>robolab/workbench/</code> whose name ends in <code>.log</code>. There are more of them than the tree shows, and you don't know their names.</li>
+<li>Also delete the hidden file <code>.panic.log</code>.</li>
+<li><code>wiring.log.txt</code> must <b>not</b> be deleted. Move it into <code>meera/sumo bot/</code> instead. Move it, don't copy it.</li>
+<li>The workbench also stores spare parts (<code>.spare</code> files), and there are more than the tree shows. Every <code>.spare</code> file must stay in <code>robolab/workbench/</code> untouched, and the <code>workbench/</code> folder must not be deleted.</li>
+<li>Create an empty hidden file <code>robolab/stage/.ready</code>.</li>
+<li>Make <code>robolab/stage/robot.txt</code> read-only for everyone (permission <code>444</code>).</li>
+</ul>`,
+  setup(fs) {
+    fs.put(RB + 'line follower/motors.txt', ROBO.lfMotors); fs.put(RB + 'line follower/-calibration.txt', ROBO.calib); fs.put(RB + 'line follower/.pid_tuning', ROBO.pid);
+    fs.put(RB + 'sumo bot/motors.txt', ROBO.sbMotors); fs.put(RB + 'sumo bot/armour.txt', ROBO.armour); fs.put(RB + 'build log.txt', ROBO.log);
+    ROBO.junk.forEach((f, i) => fs.put('robolab/workbench/' + f, 'ERR ' + (100 + i) + ': motor driver overheated\n'));
+    fs.put('robolab/workbench/.panic.log', 'kernel panic during demo rehearsal\n');
+    fs.put('robolab/workbench/wiring.log.txt', 'Red = 12V, Black = GND, Yellow = signal\n');
+    ROBO.spares.forEach((f, i) => fs.put('robolab/workbench/' + f, 'spare part #' + (i + 1) + '\n'));
+    fs.mkdirs('robolab/stage');
+    fs.put('robolab/judges.rules', '1. Max weight 3 kg\n2. No flamethrowers\n');
+  },
   checks: [
-    ['shoot_day1/ contains exactly cover.raw, edits/, img_01.raw, rejected/', H => JSON.stringify(H.ls('shoot_day1')) === JSON.stringify(['cover.raw', 'edits', 'img_01.raw', 'rejected'])],
-    ['edits/ contains only cover_edit.raw', H => JSON.stringify(H.ls('shoot_day1/edits')) === '["cover_edit.raw"]'],
-    ['rejected/ contains only img_03.raw', H => JSON.stringify(H.ls('shoot_day1/rejected')) === '["img_03.raw"]'],
-    ['img_02.raw and img_01_backup.raw no longer exist', H => !H.exists('shoot_day1/img_02.raw') && !H.exists('shoot_day1/img_01_backup.raw')],
+    ['stage/trophy shelf/2026/ exists', H => H.isDir('robolab/stage/trophy shelf/2026')],
+    ['Both motor files copied with the right names; originals still in place', H => H.read('robolab/stage/trophy shelf/2026/line follower motors.txt') === ROBO.lfMotors && H.read('robolab/stage/trophy shelf/2026/sumo bot motors.txt') === ROBO.sbMotors && H.read(RB + 'line follower/motors.txt') === ROBO.lfMotors && H.read(RB + 'sumo bot/motors.txt') === ROBO.sbMotors],
+    ['-calibration.txt renamed to calibration.txt', H => H.read(RB + 'line follower/calibration.txt') === ROBO.calib && !H.exists(RB + 'line follower/-calibration.txt')],
+    ['.pid_tuning moved to sumo bot/.sumo_tuning (still hidden)', H => H.read(RB + 'sumo bot/.sumo_tuning') === ROBO.pid && !H.exists(RB + 'line follower/.pid_tuning')],
+    ['Files in step 3 were moved, not copied and deleted', H => !H.usedCmd(/\bcp\b[^\n]*(calibration|pid_tuning)/)],
+    ['log backup.txt holds the old log; build log.txt has the new line appended', H => H.read('robolab/stage/log backup.txt') === ROBO.log && H.read(RB + 'build log.txt') === ROBO.log + ROBO.line + '\n'],
+    ['robot.txt is the 5 files joined in the given order', H => H.read('robolab/stage/robot.txt') === ROBO.calib + ROBO.lfMotors + ROBO.sbMotors + ROBO.armour + ROBO.log + ROBO.line + '\n'],
+    ['Every .log file (including .panic.log) is gone from workbench/', H => (H.ls('robolab/workbench') || []).every(f => !/\.log$/.test(f))],
+    ['wiring.log.txt moved into sumo bot/', H => H.read(RB + 'sumo bot/wiring.log.txt') === 'Red = 12V, Black = GND, Yellow = signal\n' && !H.exists('robolab/workbench/wiring.log.txt')],
+    ['All .spare files are still in workbench/, untouched', H => ROBO.spares.every(f => H.same('robolab/workbench/' + f)) && (H.ls('robolab/workbench') || []).length === ROBO.spares.length],
+    ['stage/.ready exists and is empty', H => H.read('robolab/stage/.ready') === ''],
+    ['robot.txt is 444; judges.rules unchanged', H => H.mode('robolab/stage/robot.txt') === 0o444 && H.same('robolab/judges.rules')],
   ],
-  hints: ['<code>mv old new</code> renames a file, and <code>mv file dir/</code> moves it.', 'Use <code>ls -R shoot_day1</code> to check your work.'],
-  solution: `mkdir shoot_day1
-cd shoot_day1
-touch img_01.raw img_02.raw img_03.raw
-cp img_01.raw img_01_backup.raw
-mkdir rejected
-mv img_03.raw rejected/
-mv img_02.raw cover.raw
-mkdir edits
-cp cover.raw edits/cover_edit.raw
-rm img_01_backup.raw
-ls -R`
+  hints: [
+    'Quote every path with a space: <code>"meera/line follower/motors.txt"</code>. <code>mkdir -p "stage/trophy shelf/2026"</code> creates both levels.',
+    'A name starting with <code>-</code> looks like an option. Use <code>mv -- -calibration.txt calibration.txt</code> or <code>mv ./-calibration.txt calibration.txt</code>.',
+    'Make the backup <b>before</b> you append, and build <code>robot.txt</code> <b>after</b>.',
+    '<code>workbench/*.log</code> matches names that <i>end</i> in <code>.log</code>. <code>*.log*</code> would also hit <code>battery.log.spare</code>, and <code>*</code> never matches the hidden <code>.panic.log</code>.',
+  ],
+  solution: `cd robolab
+mkdir -p "stage/trophy shelf/2026"
+cp "meera/line follower/motors.txt" "stage/trophy shelf/2026/line follower motors.txt"
+cp "meera/sumo bot/motors.txt" "stage/trophy shelf/2026/sumo bot motors.txt"
+cd "meera/line follower"
+mv -- -calibration.txt calibration.txt
+mv .pid_tuning "../sumo bot/.sumo_tuning"
+cd ../..
+cp "meera/build log.txt" "stage/log backup.txt"
+echo "Demo Ready: Sumo Champion - Meera" >> "meera/build log.txt"
+cat "meera/line follower/calibration.txt" "meera/line follower/motors.txt" "meera/sumo bot/motors.txt" "meera/sumo bot/armour.txt" "meera/build log.txt" > stage/robot.txt
+mv workbench/wiring.log.txt "meera/sumo bot/"
+rm workbench/*.log workbench/.panic.log
+touch stage/.ready
+chmod 444 stage/robot.txt
+ls -laR`
 });
 
 /* =========================== MEDIUM — PERMISSIONS =========================== */
@@ -295,49 +362,66 @@ chmod 751 ailab
 ls -lR ailab`
 });
 
+const RESIDENTS = ['Arjun', 'Bhavna', 'Dev', 'Ira', 'Kabir', 'Lata', 'Nikhil'];
+const LETTER = n => 'Dear Kavya didi,\nThanks for running the mailroom this year.\n- ' + n + '\n';
+const NIKHIL = 'Didi, my exam hall ticket is inside the blue envelope. Please keep it safe till Monday! - Nikhil\n';
+const REPLY = n => 'Hi ' + n + ',\nYour letter made my day. See you next semester!\n- Kavya\n';
 Q.push({
-  id: 'intern-handover', title: 'Intern Handover Kit', difficulty: 'medium', topics: ['chmod', 'mv', 'Append'],
+  id: 'hostel-mailroom', title: 'The Hostel Mailroom', difficulty: 'medium', topics: ['mv', 'cp', 'chmod', 'base64', 'file', 'tar'],
   statement: `
-<p>An intern is leaving, and you are packing their handover folder. All files and directories currently have default permissions (<code>644</code> files, <code>755</code> directories).</p>
-<pre>handover/
-├── keys/
-│   ├── api_key.txt
-│   └── vpn_config.txt
-├── timesheets/
-│   └── week_49.txt
-└── closed/</pre>
-<p>Perform the following operations <b>in order</b>:</p>
+<p>It's the last day before the winter break. <b>Kavya</b>, the hostel warden, collected letters from the residents <b>Arjun</b>, <b>Bhavna</b>, <b>Dev</b>, <b>Ira</b>, <b>Kabir</b>, <b>Lata</b> and <b>Nikhil</b> and kept them in the mailroom. She also wrote a reply to every one of them and packed all her replies into a single file.</p>
+<p>Now the letters have to go out, and two things make it tricky: Nikhil wrote his letter in an encoded form, and Kavya packed her replies in a format nobody in the hostel recognises.</p>
+<p>Inside the <code>Mailroom</code> directory you'll find:</p>
+<pre>Mailroom/
+├── letters/
+│   ├── Arjun.txt
+│   ├── Bhavna.txt
+│   ├── Dev.txt
+│   ├── Ira.txt
+│   ├── Kabir.txt
+│   ├── Lata.txt
+│   └── Nikhil.b64
+└── kavya_parcel</pre>
+<p><code>kavya_parcel</code> is a single file with no extension. Nobody knows what kind of file it is yet.</p>
+<h4>Tasks</h4>
 <ol>
-<li>Set <code>keys/api_key.txt</code> so the owner can read and write, and group and others have no access.</li>
-<li>Set <code>keys/vpn_config.txt</code> so the owner has read and execute only, the group has read only, and others have no access.</li>
-<li>Move the entire <code>timesheets/</code> directory into <code>closed/</code> (result: <code>handover/closed/timesheets/week_49.txt</code>).</li>
-<li>Append the exact line <code>Rotated by mentor</code> to <code>keys/api_key.txt</code> without removing its existing content.</li>
-<li>Inside <code>closed/timesheets/</code>, create <code>summary.txt</code> containing exactly <code>Timesheets Closed</code>, readable and writable only by the owner.</li>
-<li>Finally, lock the <code>keys/</code> directory so only the owner can read, write and enter it.</li>
-</ol>`,
+<li><b>Two residents pick up their letters.</b><br>Dev and Lata are leaving early. Create the folder <code>Mailroom/picked_up/</code> and move <code>letters/Dev.txt</code> and <code>letters/Lata.txt</code> into it. They must no longer be inside <code>letters/</code>.</li>
+<li><b>Ira's letter stays private.</b><br>Change the permission of <code>letters/Ira.txt</code> so that only the owner can read and write it (<code>600</code>).</li>
+<li><b>Kavya makes a backup.</b><br>Arjun's letter is her favourite. Make a copy of <code>letters/Arjun.txt</code> named <code>letters/Arjun_backup.txt</code>. The original must stay where it is.</li>
+<li><b>Kavya reads Nikhil's letter.</b><br>Nikhil's message in <code>letters/Nikhil.b64</code> is <b>Base64-encoded</b>. Decode it and save the message as <code>Mailroom/letters/Nikhil.txt</code>. Keep <code>Nikhil.b64</code>.</li>
+<li><b>Kavya opens her parcel.</b><br>Find out what type of file <code>kavya_parcel</code> is and unpack it <b>inside</b> <code>Mailroom/</code>. A folder named <code>replies/</code> should appear, holding Kavya's reply to each resident. <code>kavya_parcel</code> itself must stay in <code>Mailroom/</code>.</li>
+</ol>
+<p class="hint"><b>Hint:</b> Run the <code>file</code> command on <code>kavya_parcel</code> to see what kind of content it holds. Then read the manual (<code>man</code>) of the right command to unpack it.</p>`,
   setup(fs) {
-    fs.put('handover/keys/api_key.txt', 'API_KEY=sk-test-91x\n');
-    fs.put('handover/keys/vpn_config.txt', 'remote vpn.campus.edu 1194\n');
-    fs.put('handover/timesheets/week_49.txt', 'Mon 8h\nTue 7h\n');
-    fs.mkdirs('handover/closed');
+    for (const n of RESIDENTS) if (n !== 'Nikhil') fs.put('Mailroom/letters/' + n + '.txt', LETTER(n));
+    fs.put('Mailroom/letters/Nikhil.b64', b64enc(NIKHIL).replace(/(.{60})/g, '$1\n').replace(/\n?$/, '\n'));
+    fs.put('Mailroom/kavya_parcel', makeGz('replies.tar', makeTar([{ p: 'replies/' }, ...RESIDENTS.map(n => ({ p: 'replies/reply_' + n + '.txt', c: REPLY(n) }))])));
   },
   checks: [
-    ['api_key.txt is 600', H => H.mode('handover/keys/api_key.txt') === 0o600],
-    ['vpn_config.txt is 540', H => H.mode('handover/keys/vpn_config.txt') === 0o540],
-    ['timesheets/ moved to closed/timesheets/ with week_49.txt', H => !H.exists('handover/timesheets') && H.read('handover/closed/timesheets/week_49.txt') === H.orig('handover/timesheets/week_49.txt')],
-    ['api_key.txt keeps its content and ends with "Rotated by mentor"', H => H.read('handover/keys/api_key.txt') === H.orig('handover/keys/api_key.txt') + 'Rotated by mentor\n'],
-    ['closed/timesheets/summary.txt = "Timesheets Closed" with 600', H => H.eqText(H.read('handover/closed/timesheets/summary.txt'), 'Timesheets Closed') && H.mode('handover/closed/timesheets/summary.txt') === 0o600],
-    ['keys/ directory is 700', H => H.mode('handover/keys') === 0o700],
+    ['picked_up/ holds Dev.txt and Lata.txt; they are gone from letters/', H => H.read('Mailroom/picked_up/Dev.txt') === LETTER('Dev') && H.read('Mailroom/picked_up/Lata.txt') === LETTER('Lata') && !H.exists('Mailroom/letters/Dev.txt') && !H.exists('Mailroom/letters/Lata.txt')],
+    ['letters/Ira.txt has permission 600', H => H.mode('Mailroom/letters/Ira.txt') === 0o600],
+    ['Arjun_backup.txt is a copy; Arjun.txt still there', H => H.read('Mailroom/letters/Arjun_backup.txt') === LETTER('Arjun') && H.read('Mailroom/letters/Arjun.txt') === LETTER('Arjun')],
+    ["letters/Nikhil.txt holds Nikhil's decoded message; Nikhil.b64 kept", H => H.read('Mailroom/letters/Nikhil.txt') === NIKHIL && H.same('Mailroom/letters/Nikhil.b64')],
+    ['Mailroom/replies/ holds the 7 replies', H => JSON.stringify(H.ls('Mailroom/replies')) === JSON.stringify(RESIDENTS.map(n => 'reply_' + n + '.txt')) && RESIDENTS.every(n => H.read('Mailroom/replies/reply_' + n + '.txt') === REPLY(n))],
+    ['Unpacked in the right place (no stray replies/ elsewhere) and kavya_parcel kept', H => !H.exists('replies') && !H.exists('Mailroom/letters/replies') && H.same('Mailroom/kavya_parcel')],
+    ['Other letters untouched', H => ['Bhavna', 'Kabir'].every(n => H.same('Mailroom/letters/' + n + '.txt'))],
   ],
-  hints: ['Owner r-x = 5, group r-- = 4, others --- = 0, so 540.', 'Use <code>&gt;&gt;</code> to append. A single <code>&gt;</code> replaces the whole file.'],
-  solution: `cd handover
-chmod 600 keys/api_key.txt
-chmod 540 keys/vpn_config.txt
-mv timesheets closed/
-echo "Rotated by mentor" >> keys/api_key.txt
-echo "Timesheets Closed" > closed/timesheets/summary.txt
-chmod 600 closed/timesheets/summary.txt
-chmod 700 keys`
+  hints: [
+    '<code>file kavya_parcel</code> says <i>gzip compressed data, was "replies.tar"</i>, so it is a tar archive inside gzip.',
+    '<code>gunzip</code> refuses names without <code>.gz</code>, but <code>tar -xzf kavya_parcel</code> handles both layers at once.',
+    'tar extracts into the current directory: <code>cd Mailroom</code> first, or use <code>-C Mailroom</code>.',
+    '<code>base64 -d letters/Nikhil.b64 &gt; letters/Nikhil.txt</code>',
+  ],
+  solution: `cd Mailroom
+mkdir picked_up
+mv letters/Dev.txt letters/Lata.txt picked_up/
+chmod 600 letters/Ira.txt
+cp letters/Arjun.txt letters/Arjun_backup.txt
+base64 -d letters/Nikhil.b64 > letters/Nikhil.txt
+file kavya_parcel
+man tar
+tar -xzf kavya_parcel
+ls -lR`
 });
 
 /* ================================ MEDIUM — GIT ================================ */
@@ -725,6 +809,65 @@ printf "FEST 2026\\nCREW 5\\nSTATUS PACKED\\n" > fest/mailbox/readme.txt
 rmdir fest/crew/Tara/old/scraps
 rmdir fest/crew/Tara/old
 touch fest/stage/.packed`
+});
+
+const CAP_REAL = 'Dear Class of 2030: commit early, push often, and always read the man page. - Batch of 2026\n';
+const CAP_NOTES = [1, 2, 3, 4, 5, 6].map(i => i === 4 ? CAP_REAL : 'Not this one. Keep digging (' + i + ')\n');
+Q.push({
+  id: 'time-capsule', title: 'The Batch Time Capsule', difficulty: 'hard', topics: ['file', 'unzip', 'tar', 'base64', 'chmod', 'Unknown formats'],
+  statement: `
+<p>At their farewell, the <b>NST batch of 2026</b> sealed a digital time capsule for the juniors. <b>Rohan</b>, the class representative, wrapped it in more than one layer so it couldn't be opened by accident. The note on top only says <i>"Open it layer by layer. Trust the content, not the name."</i></p>
+<p>Inside the <code>capsule</code> directory you'll find:</p>
+<pre>capsule/
+├── README.txt
+└── capsule.bin</pre>
+<p>Neither <code>capsule.bin</code> nor anything inside it has an honest file extension.</p>
+<h4>Tasks</h4>
+<ol>
+<li><b>Open the outer layer.</b><br>Create <code>capsule/opened/</code>, find out what kind of file <code>capsule.bin</code> is, and unpack it into <code>capsule/opened/</code>. <code>capsule.bin</code> must stay where it is.</li>
+<li><b>Open the inner layer.</b><br>One of the unpacked files is another archive. Unpack it so that a folder <code>capsule/opened/vault/</code> appears.</li>
+<li><b>Write down the layers.</b><br>Save the <b>brief</b> file type (no file name in front) of <code>capsule.bin</code> and then of the inner archive, one per line in that order, into <code>capsule/layers.txt</code>.</li>
+<li><b>Find the real message.</b><br>The vault holds several Base64 notes, and only one of them is real. <code>vault/key.txt</code> tells you which one. Decode <b>that</b> note into <code>capsule/message.txt</code>.</li>
+<li><b>Count the notes.</b><br>Write the number of <code>.b64</code> files in the vault (just the number) into <code>capsule/note_count.txt</code>.</li>
+<li><b>Seal it again.</b>
+<ul><li>Delete the inner archive from <code>opened/</code> (it was only a wrapper). Keep everything else that was unpacked.</li>
+<li>Make <code>capsule/message.txt</code> readable <b>only</b> by its owner, with no write permission for anyone (<code>400</code>).</li></ul></li>
+</ol>
+<p class="hint"><b>Hint:</b> <code>file</code> looks at what is inside a file, not at its name. <code>man unzip</code>, <code>man tar</code> and <code>man file</code> list the options you need.</p>`,
+  setup(fs) {
+    fs.put('capsule/README.txt', 'Open it layer by layer. Trust the content, not the name.\n');
+    const vault = [{ p: 'vault/' }, { p: 'vault/key.txt', c: 'The real message is in note_4.b64\n' }, ...CAP_NOTES.map((t, i) => ({ p: 'vault/note_' + (i + 1) + '.b64', c: b64enc(t) + '\n' }))];
+    fs.put('capsule/capsule.bin', makeZip([{ p: 'manifest.txt', c: 'Packed by the NST batch of 2026. Layers: 2.\n' }, { p: 'inner.dat', c: makeGz('vault.tar', makeTar(vault)) }]));
+  },
+  checks: [
+    ['capsule.bin unpacked into opened/ (manifest.txt there) and capsule.bin kept', H => H.read('capsule/opened/manifest.txt') === 'Packed by the NST batch of 2026. Layers: 2.\n' && H.same('capsule/capsule.bin')],
+    ['opened/vault/ holds key.txt and the six notes', H => JSON.stringify(H.ls('capsule/opened/vault')) === JSON.stringify(['key.txt', 'note_1.b64', 'note_2.b64', 'note_3.b64', 'note_4.b64', 'note_5.b64', 'note_6.b64'])],
+    ['layers.txt: line 1 is the Zip type, line 2 the gzip type, no file names', H => { const l = H.lines(H.read('capsule/layers.txt')) || []; return l.length === 2 && /^Zip archive data/.test(l[0]) && /^gzip compressed data/.test(l[1]); }],
+    ['message.txt holds the real decoded message (note_4)', H => H.read('capsule/message.txt') === CAP_REAL],
+    ['note_count.txt contains 6', H => (H.read('capsule/note_count.txt') || '').trim() === '6'],
+    ['The inner archive was deleted; manifest.txt and vault/ kept', H => !H.exists('capsule/opened/inner.dat') && H.isFile('capsule/opened/manifest.txt') && H.isDir('capsule/opened/vault')],
+    ['message.txt has permission 400', H => H.mode('capsule/message.txt') === 0o400],
+    ['Nothing was unpacked outside capsule/opened/', H => !H.exists('vault') && !H.exists('capsule/vault') && !H.exists('manifest.txt') && !H.exists('capsule/manifest.txt') && !H.exists('capsule/inner.dat')],
+  ],
+  hints: [
+    '<code>file capsule.bin</code> reports a Zip archive. <code>unzip capsule.bin -d opened</code> extracts it into <code>opened/</code>.',
+    '<code>file opened/inner.dat</code> reports gzip data that "was vault.tar". <code>tar -xzf opened/inner.dat -C opened</code> unpacks it.',
+    '<code>file -b a b &gt; layers.txt</code> prints just the types, one per line.',
+    '<code>ls opened/vault/*.b64 | wc -l</code> counts the notes. Read <code>key.txt</code> before decoding.',
+  ],
+  solution: `cd capsule
+mkdir opened
+file capsule.bin
+unzip capsule.bin -d opened
+file opened/inner.dat
+tar -xzf opened/inner.dat -C opened
+file -b capsule.bin opened/inner.dat > layers.txt
+cat opened/vault/key.txt
+base64 -d opened/vault/note_4.b64 > message.txt
+ls opened/vault/*.b64 | wc -l > note_count.txt
+rm opened/inner.dat
+chmod 400 message.txt
+ls -lR`
 });
 
 /* =================================== EXPERT =================================== */
